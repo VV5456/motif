@@ -1,0 +1,69 @@
+// Shapes the API returns to the browser. Snapshots stay in the SDK's own types.
+import type { AgentMode, AgentResponseView, TurnStatus } from "./agent/types";
+
+export type AttachmentKind = "image" | "video" | "url";
+
+export interface AttachmentDTO {
+  id: string;
+  kind: AttachmentKind;
+  previewUrl: string;
+  mimeType: string | null;
+  name: string | null;
+}
+
+/** A reference to an earlier result, sent as fal.input_artifact. */
+export interface ArtifactRefDTO {
+  falArtifactId: string;
+  mediaType: "image" | "video";
+  previewUrl: string;
+}
+
+export interface TurnDTO {
+  id: string;
+  status: TurnStatus;
+  text: string;
+  attachments: AttachmentDTO[];
+  artifactRefs: ArtifactRefDTO[];
+  responseId: string | null;
+  snapshot: AgentResponseView | null;
+  errorMessage: string | null;
+  costUsd: number | null;
+  createdAt: number;
+}
+
+export interface ConversationSummaryDTO {
+  id: string;
+  title: string;
+  updatedAt: number;
+  thumbnailUrl: string | null;
+  thumbnailKind: "image" | "video" | null;
+}
+
+export interface ConversationDTO {
+  conversation: { id: string; title: string; mode: AgentMode; updatedAt: number };
+  turns: TurnDTO[];
+}
+
+export interface ChatRequestBody {
+  conversationId?: string;
+  text: string;
+  attachmentIds: string[];
+  artifactRefs: string[];
+}
+
+export interface ChatResponseBody {
+  conversationId: string;
+  turnId: string;
+  responseId: string;
+  snapshot: AgentResponseView;
+}
+
+export interface ApiErrorBody {
+  error: string;
+  code?: string;
+}
+
+/** Media is always addressed through our API by a database id, never by path. */
+export function mediaUrl(id: string): string {
+  return `/api/media/${encodeURIComponent(id)}`;
+}
