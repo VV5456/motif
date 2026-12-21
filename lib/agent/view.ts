@@ -1,0 +1,84 @@
+import type {
+  AgentArtifact,
+  AgentInputRequest,
+  AgentResponse,
+  AgentResponseView,
+  TurnStatus,
+} from "./types";
+
+/**
+ * Derives the view fields from `output`, like the SDK's agentResponseView (which isn't
+ * exported). Unlike the SDK, the fields are plain enumerable values, so a view survives
+ * JSON.stringify over SSE and into SQLite. Safe in the browser and on the server.
+ */
+export function toView(response: AgentResponse): AgentResponseView {
+  const { output, fal } = response;
+  const byId = new Map(output.map((item) => [item.id, item]));
+  const output_text = output
+    .filter((item) => item.type === "message")
+    .flatMap((item) => item.content)
+    .map((part) => (part.type === "output_text" ? part.text : ""))
+    .join("");
+  const artifacts = output.filter(
+    (item): item is AgentArtifact => item.type === "fal.artifact",
+  );
+  const final_artifacts = fal.final_artifact_ids
+    .map((id) => byId.get(id))
+    .filter((item): item is AgentArtifact => item?.type === "fal.artifact");
+  const pending_inputs = fal.pending_input_ids
+    .map((id) => byId.get(id))
+    .filter((item): item is AgentInputRequest => item?.type === "fal.input_request");
+  return {
+    ...stripView(response),
+    output_text,
+    artifacts,
+    final_artifacts,
+    pending_inputs,
+  };
+}
+
+/** Drops derived fields so only the wire shape is stored or forwarded. */
+export function stripView(response: AgentResponse): AgentResponse {
+  const { id, status, output, error, usage, fal } = response;
+  return { id, status, output, error, usage, fal };
+}
+
+/** Same rules as the SDK's isAgentTerminal. */
+export function isTerminal(response: AgentResponse): boolean {
+  return ["completed", "incomplete", "failed", "cancelled"].includes(response.status);
+}
+
+/** Same rules as the SDK's isAgentStopped: the stream ends here. */
+export function isStopped(response: AgentResponse): boolean {
+  return (
+    isTerminal(response) ||
+    response.fal.phase === "waiting_for_input" ||
+    response.fal.pending_submission !== undefined
+  );
+}
+
+export function turnStatusFor(response: AgentResponse): TurnStatus {
+  switch (response.status) {
+    case "completed":
+    case "incomplete":
+      return "completed";
+    case "failed":
+      return "failed";
+    case "cancelled":
+      return "cancelled";
+    default:
+      return response.fal.phase === "waiting_for_input" ? "waiting" : "running";
+  }
+}
+
+/** Per-run cost in USD from the response's own usage block: settled, else estimated. */
+export function responseCostUsd(response: AgentResponse): number | null {
+  const cost = response.usage?.cost;
+  if (!cost) return null;
+  return cost.settled ?? cost.estimated ?? cost.reserved ?? null;
+}
+
+/** The first file of an artifact, which is the media itself for image and video. */
+export function artifactFile(artifact: AgentArtifact) {
+  return artifact.files?.find((f) => f.role === "primary") ?? artifact.files?.[0];
+}

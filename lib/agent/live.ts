@@ -1,0 +1,69 @@
+import "server-only";
+import { createFalClient, type FalClient } from "@fal-ai/client";
+import type { AgentGateway } from "./gateway";
+import type { AgentAnswer, AgentRequest, AgentResponseView } from "./types";
+import { toView } from "./view";
+
+/**
+ * Thin wrapper over the fal Agent SDK. Each gateway method is one SDK call.
+ * Snapshots are re-derived with toView so they serialize cleanly (the SDK's view
+ * getters are non-enumerable and vanish in JSON).
+ */
+export class LiveAgent implements AgentGateway {
+  readonly mode = "live" as const;
+  private readonly fal: FalClient;
+
+  constructor() {
+    const key = process.env.FAL_KEY;
+    if (!key) throw new Error("AGENT_MODE=live needs FAL_KEY in .env.local");
+    this.fal = createFalClient({ credentials: key });
+  }
+
+  async start(req: AgentRequest, opts: { idempotencyKey: string }) {
+    const request: AgentRequest = {
+      ...req,
+      fal: { on_ambiguity: "ask", ...req.fal },
+    };
+    return toView(
+      await this.fal.agent.responses.create(request, { idempotencyKey: opts.idempotencyKey }),
+    );
+  }
+
+  async *stream(responseId: string, signal?: AbortSignal): AsyncIterable<AgentResponseView> {
+    for await (const snapshot of this.fal.agent.responses.stream(responseId, { signal })) {
+      yield toView(snapshot);
+    }
+  }
+
+  async answer(
+    responseId: string,
+    inputRequestId: string,
+    answer: AgentAnswer,
+    opts: { idempotencyKey: string },
+  ) {
+    return toView(
+      await this.fal.agent.responses.answer(
+        responseId,
+        { input_request_id: inputRequestId, answer },
+        { idempotencyKey: opts.idempotencyKey },
+      ),
+    );
+  }
+
+  async cancel(responseId: string) {
+    return toView(await this.fal.agent.responses.cancel(responseId));
+  }
+
+  async uploadPublic(file: Blob) {
+    return this.fal.storage.upload(file);
+  }
+
+  async conversationCostNanoUsd(falConversationId: string) {
+    try {
+      const summary = await this.fal.agent.conversations.generationSummary(falConversationId);
+      return summary.totalCostNanoUsd;
+    } catch {
+      return null;
+    }
+  }
+}

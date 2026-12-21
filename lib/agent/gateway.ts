@@ -1,0 +1,58 @@
+import "server-only";
+import type {
+  AgentAnswer,
+  AgentMode,
+  AgentRequest,
+  AgentResponseView,
+} from "./types";
+import { LiveAgent } from "./live";
+import { MockAgent } from "./mock";
+
+/**
+ * The one interface the API routes use (HLD principle 1). It mirrors the four SDK calls,
+ * plus the two server-side fal helpers the app needs: storage upload and the billed-cost summary.
+ */
+export interface AgentGateway {
+  readonly mode: AgentMode;
+
+  /** Submit a turn. Returns quickly with the initial snapshot and its id. */
+  start(req: AgentRequest, opts: { idempotencyKey: string }): Promise<AgentResponseView>;
+
+  /** Full snapshots, current one first, until the response stops or waits for input. */
+  stream(responseId: string, signal?: AbortSignal): AsyncIterable<AgentResponseView>;
+
+  /** Answer a pending question or approval, then stream again. */
+  answer(
+    responseId: string,
+    inputRequestId: string,
+    answer: AgentAnswer,
+    opts: { idempotencyKey: string },
+  ): Promise<AgentResponseView>;
+
+  cancel(responseId: string): Promise<AgentResponseView>;
+
+  /** Live: upload to fal storage and return a public URL. Mock: null (nothing leaves the machine). */
+  uploadPublic(file: Blob): Promise<string | null>;
+
+  /** Live: billed generation total for a fal conversation, in nano-USD. Mock: null. */
+  conversationCostNanoUsd(falConversationId: string): Promise<number | null>;
+}
+
+export function resolveMode(): AgentMode {
+  const mode = process.env.AGENT_MODE ?? "auto";
+  if (mode === "live") return "live";
+  if (mode === "mock") return "mock";
+  return process.env.FAL_KEY ? "live" : "mock";
+}
+
+// One gateway per server process. Kept on globalThis so dev hot reloads don't
+// drop in-flight mock runs.
+const globalForGateway = globalThis as unknown as { __agentGateway?: AgentGateway };
+
+export function getGateway(): AgentGateway {
+  if (!globalForGateway.__agentGateway) {
+    globalForGateway.__agentGateway =
+      resolveMode() === "live" ? new LiveAgent() : new MockAgent();
+  }
+  return globalForGateway.__agentGateway;
+}
