@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Light theme */
+:root {
+  --background: oklch(0.985 0.002 260);
+  --foreground: oklch(0.2 0.01 260);
+  --surface: oklch(1 0 0);
+  --surface-2: oklch(0.965 0.004 260);
+  --muted-foreground: oklch(0.5 0.015 260);
+  --border: oklch(0.91 0.006 260);
+  --accent: oklch(0.58 0.2 285);
+  --accent-foreground: oklch(0.99 0 0);
+  --accent-soft: oklch(0.95 0.035 285);
+  --danger: oklch(0.58 0.2 25);
+  --danger-soft: oklch(0.96 0.03 25);
+  --success: oklch(0.6 0.15 155);
+  --ring: oklch(0.58 0.2 285 / 0.45);
+}
+
+/* Dark theme (default) */
+.dark {
+  --background: oklch(0.155 0.006 270);
+  --foreground: oklch(0.95 0.005 270);
+  --surface: oklch(0.2 0.008 270);
+  --surface-2: oklch(0.24 0.009 270);
+  --muted-foreground: oklch(0.66 0.012 270);
+  --border: oklch(0.3 0.01 270);
+  --accent: oklch(0.68 0.18 285);
+  --accent-foreground: oklch(0.14 0.01 285);
+  --accent-soft: oklch(0.3 0.07 285);
+  --danger: oklch(0.7 0.17 25);
+  --danger-soft: oklch(0.28 0.06 25);
+  --success: oklch(0.72 0.15 155);
+  --ring: oklch(0.68 0.18 285 / 0.5);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+* {
+  border-color: var(--border);
+}
+
+/* Agent markdown text */
+.prose-agent p {
+  margin: 0.25rem 0;
+}
+.prose-agent ul,
+.prose-agent ol {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+.prose-agent ul {
+  list-style: disc;
+}
+.prose-agent ol {
+  list-style: decimal;
+}
+.prose-agent strong {
+  font-weight: 600;
+}
+.prose-agent code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--surface-2);
+  padding: 0.1em 0.3em;
+  border-radius: 0.25rem;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 25%,
+    var(--surface) 50%,
+    var(--surface-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
