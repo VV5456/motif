@@ -304,7 +304,7 @@ export function conversationDTO(id: string): ConversationDTO | null {
   if (!c) return null;
   const turns = db()
     .prepare("SELECT * FROM turns WHERE conversation_id = ? ORDER BY created_at ASC")
-    .all(id) as TurnRow[];
+    .all(id) as unknown as TurnRow[];
   return {
     conversation: {
       id: c.id,

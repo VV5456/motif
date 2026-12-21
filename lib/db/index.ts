@@ -1,5 +1,6 @@
 import "server-only";
-import Database from "better-sqlite3";
+// Node's built-in SQLite: no native build step, so 'npm install' works on any machine.
+import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveMode } from "../agent/gateway";
@@ -60,16 +61,15 @@ CREATE TABLE IF NOT EXISTS artifacts (
 CREATE INDEX IF NOT EXISTS artifacts_conversation ON artifacts(conversation_id, created_at);
 `;
 
-const globalForDb = globalThis as unknown as { __db?: Database.Database };
+const globalForDb = globalThis as unknown as { __db?: DatabaseSync };
 
-export function db(): Database.Database {
+export function db(): DatabaseSync {
   if (globalForDb.__db) return globalForDb.__db;
   const dir = dataDir();
   fs.mkdirSync(path.join(dir, "media"), { recursive: true });
   fs.mkdirSync(path.join(dir, "uploads"), { recursive: true });
-  const conn = new Database(path.join(dir, "app.db"));
-  conn.pragma("journal_mode = WAL");
-  conn.pragma("foreign_keys = ON");
+  const conn = new DatabaseSync(path.join(dir, "app.db"));
+  conn.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   conn.exec(SCHEMA);
   // Mock runs live in memory, so a restart loses them: mark them interrupted and let
   // the UI offer Retry. Live runs survive on fal and are resumed by reopening the stream.

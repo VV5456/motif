@@ -87,7 +87,7 @@ app/api/               chat, responses/[id]/{stream,answer,cancel}, uploads, con
 components/            chat-app, turn-view, agent-output, composer, sidebar, cards/
 hooks/                 use-response-stream (EventSource, ordering, 1/2/4 s reconnect)
 lib/agent/             gateway, live, view helpers, watcher, mock/ (runtime, scenarios, router)
-lib/db/                schema + repository (better-sqlite3)
+lib/db/                schema + repository (Node's built-in node:sqlite)
 public/mock/           demo media (see below)
 scripts/               make-placeholders.sh, probe-live.ts
 data/                  created at runtime, git-ignored
