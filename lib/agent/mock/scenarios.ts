@@ -50,7 +50,7 @@ async function chooseModel(rt: ScenarioRuntime, model: string) {
 async function generateImages(
   rt: ScenarioRuntime,
   urls: string[],
-  opts: { failAfter?: number; label?: string } = {},
+  opts: { failAfter?: number; label?: string; model?: string } = {},
 ): Promise<AgentArtifact[]> {
   const total = urls.length;
   const op = operation("generation", opts.label ?? `Generating ${total} images`, total);
@@ -71,7 +71,7 @@ async function generateImages(
       });
       return made;
     }
-    const art = mediaArtifact("image", urls[i], op.id, { model: IMAGE_MODEL });
+    const art = mediaArtifact("image", urls[i], op.id, { model: opts.model ?? IMAGE_MODEL });
     made.push(art);
     rt.update((r) => {
       r.output.push(art);
@@ -87,7 +87,8 @@ async function generateImages(
 // ---- 1. clear image request ------------------------------------------------------------
 
 export function imageScenario(prompt: string): Scenario {
-  const urls = /\bmug|coffee|ceramic/i.test(prompt) ? MEDIA.mug : MEDIA.generic;
+  const product = /\bmug|coffee|ceramic|product/i.test(prompt);
+  const urls = product ? MEDIA.mug : MEDIA.generic;
   return async (rt) => {
     rt.begin();
     await rt.wait(400);
@@ -95,7 +96,7 @@ export function imageScenario(prompt: string): Scenario {
     rt.push(
       planMessage("Plan", [
         "Expand your request into a detailed prompt",
-        `Use ${IMAGE_MODEL}: fast and great at product shots`,
+        `Use ${IMAGE_MODEL}: ${product ? "fast and great at product shots" : "fast, detailed and good value"}`,
         "Generate 2 variations so you can pick",
       ]),
     );
@@ -201,7 +202,7 @@ export function videoScenario(fromImage: boolean): Scenario {
       type: "fal.input_request",
       kind: "approval",
       status: "pending",
-      prompt: `Make a 5-second 720p video with ${VIDEO_MODEL}. Estimated cost: $${VIDEO_COST.toFixed(2)}. Videos take about a minute.`,
+      prompt: `Make a 5-second 720p video with ${VIDEO_MODEL}. Videos take about a minute to render.`,
       target: { item_id: plan.id, revision: 1 },
       accepted_answers: ["approve", "reject"],
     });
@@ -262,7 +263,7 @@ export function editScenario(): Scenario {
     );
     await rt.wait(500);
     await chooseModel(rt, EDIT_MODEL);
-    const made = await generateImages(rt, [MEDIA.edit], { label: "Editing your image" });
+    const made = await generateImages(rt, [MEDIA.edit], { label: "Editing your image", model: EDIT_MODEL });
     rt.push(
       textMessage(
         "Done. Your original is on the left and the edit is on the right. Ask for another tweak, or **Animate this**.",
@@ -285,7 +286,7 @@ export function failScenario(): Scenario {
       {
         code: "model_timeout",
         message:
-          "The image model timed out before finishing the second image. The first one is kept below. Retry to try again.",
+          "The image model timed out before finishing the second image. The first one is kept above. Retry to try again.",
       },
       IMAGE_COST * made.length,
     );

@@ -1,0 +1,224 @@
+"use client";
+
+/* eslint-disable @next/next/no-img-element -- previews come from our own API */
+import { AlertTriangle, Ban, Clapperboard, Link2, RotateCcw, Sparkles, WifiOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useResponseStream } from "@/hooks/use-response-stream";
+import type { AgentAnswer, AgentResponseView, TurnStatus } from "@/lib/agent/types";
+import { responseCostUsd, turnStatusFor } from "@/lib/agent/view";
+import type { TurnDTO } from "@/lib/api-types";
+import { ApiError, api } from "@/lib/client-api";
+import { AgentOutput, type AnswerState } from "./agent-output";
+import type { ResultActions } from "./cards/media-card";
+import { Button, formatUsd } from "./ui";
+
+function statusOf(turn: TurnDTO, snapshot: AgentResponseView | null): TurnStatus {
+  if (turn.status === "interrupted") return "interrupted";
+  if (!snapshot) return turn.status;
+  return turnStatusFor(snapshot);
+}
+
+export function TurnView({
+  turn,
+  demo,
+  actions,
+  busy,
+  onStatus,
+  onRetry,
+}: {
+  turn: TurnDTO;
+  demo: boolean;
+  actions: ResultActions;
+  busy: boolean;
+  onStatus: (turnId: string, status: TurnStatus, responseId: string | null) => void;
+  onRetry: (turn: TurnDTO) => void;
+}) {
+  const [interrupted, setInterrupted] = useState(turn.status === "interrupted");
+  const [answerState, setAnswerState] = useState<AnswerState>({ pendingId: null, error: null });
+
+  const initialStatus = statusOf(turn, turn.snapshot);
+  const { snapshot, state, setSnapshot, reopen } = useResponseStream({
+    responseId: turn.responseId,
+    initial: turn.snapshot,
+    // Stream whenever the turn might still change. A waiting turn re-streams after answering.
+    active: !interrupted && (initialStatus === "running" || initialStatus === "waiting"),
+    onEnd: (_last, endStatus) => {
+      if (endStatus === "interrupted") setInterrupted(true);
+    },
+  });
+
+  const status: TurnStatus = interrupted ? "interrupted" : statusOf(turn, snapshot);
+
+  // Tell the chat which turn is active, so the composer can swap Send for Stop.
+  const reported = useRef<string>("");
+  useEffect(() => {
+    const key = `${status}:${turn.responseId}`;
+    if (reported.current === key) return;
+    reported.current = key;
+    onStatus(turn.id, status, turn.responseId);
+  }, [status, turn.id, turn.responseId, onStatus]);
+
+  const answer = async (inputRequestId: string, a: AgentAnswer) => {
+    if (!turn.responseId) return;
+    setAnswerState({ pendingId: inputRequestId, error: null });
+    try {
+      const res = await api.answer(turn.responseId, inputRequestId, a);
+      setSnapshot(res.snapshot);
+      setAnswerState({ pendingId: null, error: null });
+      reopen();
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : "Couldn't send your answer. Try again.";
+      setAnswerState({ pendingId: null, error: message });
+      // A stale question: pull the latest snapshot so the card refreshes.
+      if (err instanceof ApiError && err.status === 409) reopen();
+    }
+  };
+
+  const originals = [
+    ...turn.attachments
+      .filter((a) => a.kind === "image" || (a.kind === "url" && a.mimeType?.startsWith("image")))
+      .map((a) => ({ src: a.previewUrl, kind: "image" as const })),
+    ...turn.artifactRefs.map((r) => ({ src: r.previewUrl, kind: r.mediaType })),
+  ];
+  const isAnimate = turn.artifactRefs.length > 0 && /animate|video|clip/i.test(turn.text);
+  const cost = turn.costUsd ?? (snapshot && snapshot.status !== "in_progress" ? responseCostUsd(snapshot) : null);
+  const errorMessage = snapshot?.error?.message ?? turn.errorMessage;
+
+  return (
+    <div className="space-y-4">
+      <UserBubble turn={turn} />
+
+      <div className="flex gap-3">
+        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+          <Sparkles className="h-4 w-4" />
+        </div>
+        <div className="min-w-0 flex-1 space-y-3">
+          {snapshot ? (
+            <AgentOutput
+              snapshot={snapshot}
+              demo={demo}
+              actions={actions}
+              answerState={answerState}
+              onAnswer={answer}
+              originals={isAnimate ? [] : originals}
+              busy={busy}
+            />
+          ) : null}
+
+          {state === "reconnecting" ? (
+            <Notice icon={<WifiOff className="h-4 w-4" />}>Connection dropped. Reconnecting…</Notice>
+          ) : null}
+          {state === "lost" ? (
+            <Notice icon={<WifiOff className="h-4 w-4" />} tone="danger">
+              Lost the connection to the agent.
+              <Button size="sm" variant="outline" onClick={reopen}>
+                Reconnect
+              </Button>
+            </Notice>
+          ) : null}
+
+          {status === "failed" ? (
+            <div className="rounded-xl border border-danger/40 bg-danger-soft/50 p-3">
+              <div className="flex items-start gap-2 text-sm">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+                <p>{errorMessage ?? "Something went wrong while making this."}</p>
+              </div>
+              <Button size="sm" variant="outline" className="mt-3" disabled={busy} onClick={() => onRetry(turn)}>
+                <RotateCcw className="h-4 w-4" /> Retry
+              </Button>
+            </div>
+          ) : null}
+
+          {status === "interrupted" ? (
+            <div className="rounded-xl border border-border bg-surface p-3 text-sm">
+              <p className="text-muted-foreground">
+                This run stopped because the app restarted, so nothing more will arrive.
+              </p>
+              <Button size="sm" variant="outline" className="mt-3" disabled={busy} onClick={() => onRetry(turn)}>
+                <RotateCcw className="h-4 w-4" /> Retry
+              </Button>
+            </div>
+          ) : null}
+
+          {status === "cancelled" ? (
+            <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <Ban className="h-4 w-4" /> Stopped. Nothing else will be generated.
+              </span>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRetry(turn)}>
+                <RotateCcw className="h-4 w-4" /> Run again
+              </Button>
+            </div>
+          ) : null}
+
+          {(status === "completed" || status === "failed") && cost !== null ? (
+            <p className="text-xs text-muted-foreground">
+              Cost {formatUsd(cost)}
+              {demo ? " · sample result, no credits used" : null}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UserBubble({ turn }: { turn: TurnDTO }) {
+  const hasMedia = turn.attachments.length > 0 || turn.artifactRefs.length > 0;
+  return (
+    <div className="flex flex-col items-end gap-2">
+      {hasMedia ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          {turn.attachments.map((a) =>
+            a.kind === "url" && !a.mimeType?.startsWith("image") ? (
+              <span key={a.id} className="inline-flex max-w-64 items-center gap-1.5 truncate rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs">
+                <Link2 className="h-3.5 w-3.5 shrink-0" />
+                {a.name}
+              </span>
+            ) : a.kind === "video" ? (
+              <video key={a.id} src={a.previewUrl} muted className="h-20 w-20 rounded-lg border border-border object-cover" />
+            ) : (
+              <img key={a.id} src={a.previewUrl} alt={a.name ?? "Attachment"} className="h-20 w-20 rounded-lg border border-border object-cover" />
+            ),
+          )}
+          {turn.artifactRefs.map((r) => (
+            <div key={r.falArtifactId} className="relative">
+              {r.mediaType === "video" ? (
+                <video src={r.previewUrl} muted className="h-20 w-20 rounded-lg border border-border object-cover" />
+              ) : (
+                <img src={r.previewUrl} alt="Earlier result" className="h-20 w-20 rounded-lg border border-border object-cover" />
+              )}
+              <span className="absolute bottom-1 left-1 inline-flex items-center gap-1 rounded bg-black/60 px-1 text-[10px] text-white">
+                <Clapperboard className="h-2.5 w-2.5" /> result
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {turn.text ? (
+        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-[15px] text-accent-foreground">
+          {turn.text}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Notice({
+  icon,
+  children,
+  tone,
+}: {
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  tone?: "danger";
+}) {
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-2 text-sm ${tone === "danger" ? "text-danger" : "text-muted-foreground"}`}
+    >
+      {icon}
+      {children}
+    </div>
+  );
+}
