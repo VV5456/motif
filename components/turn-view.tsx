@@ -102,6 +102,7 @@ export function TurnView({
               onAnswer={answer}
               originals={isAnimate ? [] : originals}
               busy={busy}
+              live={status !== "interrupted"}
             />
           ) : null}
 

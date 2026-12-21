@@ -53,6 +53,7 @@ export function AgentOutput({
   onAnswer,
   originals,
   busy,
+  live = true,
 }: {
   snapshot: AgentResponseView;
   demo: boolean;
@@ -61,6 +62,8 @@ export function AgentOutput({
   onAnswer: (inputRequestId: string, answer: AgentAnswer) => void;
   originals: { src: string; kind: "image" | "video" }[];
   busy: boolean;
+  /** False when the run can no longer change (e.g. interrupted): no spinners. */
+  live?: boolean;
 }) {
   const stopped = isStopped(snapshot);
   const running = snapshot.output.some(
@@ -76,7 +79,10 @@ export function AgentOutput({
           return (
             <div key={g.key} className="rounded-xl border border-border bg-surface/60 px-3 py-1.5">
               {g.ops.map((op) => (
-                <StepRow key={op.id} op={op} />
+                <StepRow
+                  key={op.id}
+                  op={!live && (op.status === "in_progress" || op.status === "queued") ? { ...op, status: "cancelled" } : op}
+                />
               ))}
             </div>
           );
@@ -162,7 +168,7 @@ export function AgentOutput({
         }
         return null;
       })}
-      {!stopped && !running ? <WorkingLine snapshot={snapshot} /> : null}
+      {live && !stopped && !running ? <WorkingLine snapshot={snapshot} /> : null}
     </div>
   );
 }
