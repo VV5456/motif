@@ -5,7 +5,8 @@ import path from "node:path";
 import { resolveMode } from "../agent/gateway";
 
 export function dataDir(): string {
-  return path.resolve(process.env.DATA_DIR ?? "./data");
+  // Runtime data, not source: tell the bundler not to trace it.
+  return path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR ?? "./data");
 }
 
 const SCHEMA = `

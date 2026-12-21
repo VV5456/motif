@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "probe:live": "tsx scripts/probe-live.ts"
+    "probe:live": "tsx --env-file-if-exists=.env.local scripts/probe-live.ts"
   },
   "dependencies": {
     "@fal-ai/client": "1.11.0-alpha.4",

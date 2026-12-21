@@ -19,8 +19,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/media/[id]">
   const mime = artifact?.mime_type ?? attachment?.mime_type ?? "application/octet-stream";
 
   if (localPath) {
-    const full = path.join(dataDir(), localPath);
-    if (fs.existsSync(full)) return serveFile(request, full, mime);
+    const full = path.join(/*turbopackIgnore: true*/ dataDir(), localPath);
+    if (fs.existsSync(/*turbopackIgnore: true*/ full)) return serveFile(request, full, mime);
   }
   const remote = artifact?.remote_url ?? attachment?.public_url;
   if (remote) return Response.redirect(new URL(remote, request.url), 302);
