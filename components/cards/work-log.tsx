@@ -1,43 +1,64 @@
 "use client";
 
-import { Atom, Check, ChevronDown, Copy } from "lucide-react";
+import { Atom, Check, ChevronRight, Copy } from "lucide-react";
 import { useState } from "react";
-import type { AgentActivity } from "@/lib/agent/types";
+import type { AgentActivity, AgentBlock, AgentOperation } from "@/lib/agent/types";
 import { workedMs } from "@/lib/agent/view";
-import { cn } from "../ui";
-
-const focusRing = "rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+import { Button, cn } from "../ui";
+import { BlockView } from "./plan-steps";
+import { StepRow } from "./step-row";
 
 function seconds(ms: number): string {
   const s = ms / 1000;
   return s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s`;
 }
 
-/** What the agent did, tool by tool, with the raw result of each one. */
-export function WorkLog({ activities, live }: { activities: AgentActivity[]; live: boolean }) {
-  const [open, setOpen] = useState(true);
-  if (activities.length === 0) return null;
+/**
+ * What the agent did. While it works, its plan and steps are in view; once done they fold away.
+ * Opening it adds every tool call, with the raw result of each one.
+ */
+export function WorkLog({
+  activities,
+  plans,
+  ops,
+  live,
+  done,
+}: {
+  activities: AgentActivity[];
+  plans: AgentBlock[];
+  ops: AgentOperation[];
+  live: boolean;
+  /** Nothing more will happen. Until then a plan stays in view, also while a question waits. */
+  done: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  if (activities.length + plans.length + ops.length === 0) return null;
   const worked = workedMs(activities);
   return (
-    <div className="space-y-2">
+    <div>
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={cn(
-          "inline-flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground transition hover:text-foreground",
-          focusRing,
-        )}
+        className="-my-1 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md text-muted-foreground transition hover:text-foreground"
       >
         {live ? "Working" : worked > 0 ? `Worked for ${seconds(worked)}` : "Steps"}
-        <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", !open && "-rotate-90")} />
+        <ChevronRight className={cn("h-4 w-4 transition-transform", open && "rotate-90")} />
       </button>
-      {open ? (
-        <div className="space-y-2">
+      {open || !done ? plans.map((p) => <BlockView key={p.id} block={p} />) : null}
+      {(open || live) && ops.length > 0 ? (
+        <ol>
+          {ops.map((op) => (
+            <StepRow key={op.id} op={op} />
+          ))}
+        </ol>
+      ) : null}
+      {open && activities.length > 0 ? (
+        <ul className={cn(ops.length > 0 && "mt-2 border-t pt-2")}>
           {activities.map((a) => (
             <ActivityRow key={a.id} activity={a} live={live} />
           ))}
-        </div>
+        </ul>
       ) : null}
     </div>
   );
@@ -48,9 +69,9 @@ function ActivityRow({ activity, live }: { activity: AgentActivity; live: boolea
   const running = live && activity.status === "running";
   const text = resultText(activity);
   return (
-    <div>
-      <div className="flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
-        <Atom className={cn("h-4 w-4 shrink-0 text-muted-foreground", running && "animate-pulse text-accent")} />
+    <li>
+      <div className="flex min-h-11 flex-wrap items-center gap-x-2.5 text-[15px]">
+        <Atom className={cn("h-4 w-4 shrink-0 text-muted-foreground", running && "animate-pulse text-foreground")} />
         <span>{activity.label}</span>
         {activity.duration_ms !== undefined ? (
           <span className="tabular-nums text-muted-foreground">{seconds(activity.duration_ms)}</span>
@@ -60,18 +81,15 @@ function ActivityRow({ activity, live }: { activity: AgentActivity; live: boolea
             type="button"
             aria-expanded={open}
             onClick={() => setOpen(!open)}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-1.5 bg-surface-2 px-2 py-1 text-xs font-medium transition hover:bg-border/70",
-              focusRing,
-            )}
+            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-surface px-3.5 font-medium transition hover:bg-surface-2"
           >
             Output
-            <ChevronDown className={cn("h-3 w-3 transition-transform", open && "rotate-180")} />
+            <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-90")} />
           </button>
         ) : null}
       </div>
       {open && text ? <Result text={text} /> : null}
-    </div>
+    </li>
   );
 }
 
@@ -103,22 +121,23 @@ function Result({ text }: { text: string }) {
     setTimeout(() => setCopied(false), 1500);
   };
   return (
-    <div className="mt-1.5 overflow-hidden rounded-lg border border-border bg-surface font-mono text-xs">
-      <div className="flex items-center gap-2.5 border-b border-border bg-surface-2 px-3 py-1.5">
-        <span className="font-medium">Result</span>
+    <div className="mt-1 mb-2 max-w-xl overflow-hidden rounded-[18px] bg-panel">
+      <div className="flex items-center gap-2.5 pr-1 pl-4 text-[15px]">
+        <span className="font-semibold">Result</span>
         <span className="text-muted-foreground">
           {lines} {lines === 1 ? "line" : "lines"}
         </span>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon"
+          className="ml-auto"
           aria-label={copied ? "Copied" : "Copy result"}
           onClick={copy}
-          className={cn("ml-auto cursor-pointer p-0.5 text-muted-foreground transition hover:text-foreground", focusRing)}
         >
-          {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-        </button>
+          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+        </Button>
       </div>
-      <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words px-3 py-2 leading-relaxed">
+      <pre className="max-h-80 overflow-auto px-4 pb-4 font-mono text-sm leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
         <Highlighted text={text} />
       </pre>
     </div>
@@ -136,7 +155,7 @@ function Highlighted({ text }: { text: string }) {
     parts.push(text.slice(at, m.index));
     const [whole, string, colon] = m;
     parts.push(
-      <span key={m.index} className={colon ? "text-danger" : string ? "text-success" : "text-accent"}>
+      <span key={m.index} className={string && !colon ? undefined : "text-foreground"}>
         {string ?? whole}
       </span>,
       colon ?? "",

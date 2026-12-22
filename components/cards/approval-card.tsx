@@ -1,12 +1,12 @@
 "use client";
 
-import { CircleDollarSign, ShieldCheck, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import type { AgentAnswer, AgentInputRequest } from "@/lib/agent/types";
 import { Button, formatUsd } from "../ui";
 
 type Approval = Extract<AgentInputRequest, { kind: "approval" }>;
 
-/** Ask before spending: what will run, its estimated cost, then Approve or Reject. */
+/** Ask before spending: what will run, its estimated cost, then yes or no. */
 export function ApprovalCard({
   request,
   estimatedUsd,
@@ -25,52 +25,39 @@ export function ApprovalCard({
   if (request.status !== "pending") {
     const approved = request.status === "answered";
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        {approved ? (
-          <ShieldCheck className="h-4 w-4 text-success" />
-        ) : (
-          <X className="h-4 w-4" />
-        )}
-        {approved ? "Approved" : request.status === "rejected" ? "Rejected" : "Closed"}
-        {estimatedUsd !== null && approved ? ` · est. ${formatUsd(estimatedUsd)}` : null}
-      </div>
+      <p className="flex items-center gap-2 text-muted-foreground">
+        {approved ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
+        {approved ? "You said yes" : request.status === "rejected" ? "You said no" : "Closed"}
+        {estimatedUsd !== null && approved ? `, about ${formatUsd(estimatedUsd)}` : null}
+      </p>
     );
   }
 
   const can = (a: "approve" | "reject") => request.accepted_answers.includes(a);
   return (
-    <div className="rounded-2xl border border-border bg-surface p-4 shadow-sm">
-      <div className="flex items-start gap-3">
-        <CircleDollarSign className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">Approve before I start?</p>
-          <p className="mt-1 text-sm text-muted-foreground">{request.prompt}</p>
-          {estimatedUsd !== null ? (
-            <p className="mt-2 text-sm">
-              Estimated cost: <span className="font-semibold tabular-nums">{formatUsd(estimatedUsd)}</span>
-              {demo ? <span className="text-muted-foreground"> · demo, nothing is charged</span> : null}
-            </p>
-          ) : null}
-        </div>
-      </div>
-      {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
-      <div className="mt-4 flex gap-2">
+    <div className="flex flex-col items-start gap-4 pt-1.5">
+      <h3 className="text-[28px] leading-tight font-medium tracking-tight text-balance">
+        {estimatedUsd !== null ? `Go ahead for about ${formatUsd(estimatedUsd)}?` : "Go ahead with this?"}
+      </h3>
+      <p className="text-pretty">
+        {request.prompt}
+        {demo ? " This is a demo, so nothing is charged." : " Nothing is made until you say yes."}
+      </p>
+      {error ? <p className="text-danger">{error}</p> : null}
+      <div className="flex flex-wrap gap-2.5">
         {can("approve") ? (
           <Button
+            size="lg"
             variant="primary"
             loading={pending}
             onClick={() => onAnswer({ kind: "approval", decision: "approve" })}
           >
-            Approve
+            Yes, go ahead
           </Button>
         ) : null}
         {can("reject") ? (
-          <Button
-            variant="outline"
-            disabled={pending}
-            onClick={() => onAnswer({ kind: "approval", decision: "reject" })}
-          >
-            Reject
+          <Button size="lg" disabled={pending} onClick={() => onAnswer({ kind: "approval", decision: "reject" })}>
+            No, don&apos;t
           </Button>
         ) : null}
       </div>

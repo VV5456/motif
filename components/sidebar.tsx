@@ -13,6 +13,7 @@ export function Sidebar({
   onReload,
   onSelect,
   onNew,
+  onClose,
   onRename,
   onDelete,
 }: {
@@ -22,37 +23,35 @@ export function Sidebar({
   onReload: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
+  onClose: () => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
 }) {
   return (
-    <div className="flex h-full flex-col">
-      <div className="p-3">
-        <Button variant="outline" className="w-full justify-start" onClick={onNew}>
-          <Plus className="h-4 w-4" /> New chat
-        </Button>
+    <div className="flex h-full flex-col gap-3 p-3">
+      <div className="flex shrink-0 items-center justify-between pl-2.5">
+        <h2 className="text-[22px] font-medium tracking-tight">Your chats</h2>
+        <div className="flex">
+          <Button size="icon" variant="ghost" aria-label="New chat" title="New chat" onClick={onNew}>
+            <Plus className="h-[22px] w-[22px]" />
+          </Button>
+          <Button size="icon" variant="ghost" data-close aria-label="Close your chats" title="Close" onClick={onClose}>
+            <X className="h-[22px] w-[22px]" />
+          </Button>
+        </div>
       </div>
-      <h2 className="px-4 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">Your chats</h2>
-      <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
-        {state === "loading" && conversations.length === 0 ? (
-          <div className="space-y-2 p-2">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="shimmer h-12 rounded-lg" />
-            ))}
-          </div>
-        ) : null}
+      <nav aria-label="Your chats" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain">
+        {state === "loading" && conversations.length === 0
+          ? [0, 1, 2].map((i) => <div key={i} className="h-[72px] animate-pulse rounded-[22px] bg-surface" />)
+          : null}
         {state === "error" ? (
-          <div className="px-2 py-3 text-sm text-muted-foreground">
-            Couldn&apos;t load your chats.
-            <Button size="sm" variant="outline" className="mt-2 block" onClick={onReload}>
-              Try again
-            </Button>
+          <div className="space-y-3 px-2.5 text-muted-foreground">
+            <p>Couldn&apos;t load your chats.</p>
+            <Button onClick={onReload}>Try again</Button>
           </div>
         ) : null}
         {state === "ready" && conversations.length === 0 ? (
-          <p className="px-2 py-3 text-sm text-muted-foreground">
-            Everything you make is saved here, so you can come back to it.
-          </p>
+          <p className="px-2.5 text-muted-foreground">Everything you make is saved here, so you can come back to it.</p>
         ) : null}
         {conversations.map((c) => (
           <Row
@@ -86,97 +85,121 @@ function Row({
   const [title, setTitle] = useState(c.title);
   const [confirming, setConfirming] = useState(false);
 
+  const thumb = (
+    <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[15px] bg-surface text-muted-foreground">
+      {c.thumbnailUrl ? (
+        c.thumbnailKind === "video" ? (
+          <video src={c.thumbnailUrl} muted preload="metadata" className="h-full w-full object-cover" />
+        ) : (
+          <img src={c.thumbnailUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+        )
+      ) : c.thumbnailKind === null ? (
+        <MessageSquare className="h-5 w-5" />
+      ) : (
+        <ImageIcon className="h-5 w-5" />
+      )}
+    </span>
+  );
+  const row = "flex items-center gap-3.5 rounded-[22px] bg-surface-2 p-2";
+
   if (editing) {
     return (
       <form
-        className="flex items-center gap-1 rounded-lg bg-surface-2 p-1.5"
+        className={cn(row, "gap-1.5")}
         onSubmit={(e) => {
           e.preventDefault();
           if (title.trim()) onRename(title.trim());
           setEditing(false);
         }}
       >
+        {thumb}
         <input
           autoFocus
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            // Leave the chat list open: Escape only gives up the new name.
+            e.stopPropagation();
+            setEditing(false);
+          }}
           onBlur={(e) => {
             if (!e.currentTarget.form?.contains(e.relatedTarget)) setEditing(false);
           }}
           aria-label="Chat name"
           maxLength={80}
-          className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm outline-none focus:border-accent"
+          className="ml-2 h-11 min-w-0 flex-1 rounded-[14px] bg-border px-3.5 font-semibold"
         />
-        <Button size="icon" variant="ghost" type="submit" aria-label="Save name" className="h-8 w-8">
-          <Check className="h-4 w-4" />
+        <Button size="icon" variant="ghost" type="submit" aria-label="Save name" title="Save">
+          <Check className="h-5 w-5" />
         </Button>
       </form>
+    );
+  }
+
+  if (confirming) {
+    return (
+      <div className={row}>
+        {thumb}
+        <span className="min-w-0 flex-1 font-semibold">Delete this chat?</span>
+        <Button autoFocus variant="primary" onClick={onDelete}>
+          Delete
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="-ml-2.5"
+          aria-label="Keep this chat"
+          title="Keep"
+          onClick={() => setConfirming(false)}
+        >
+          <X className="h-5 w-5" />
+        </Button>
+      </div>
     );
   }
 
   return (
     <div
       className={cn(
-        "group relative rounded-lg transition",
-        active ? "bg-surface-2" : "hover:bg-surface-2/60",
+        "group flex items-center rounded-[22px] pr-1 transition",
+        active ? "bg-surface-2" : "hover:bg-surface",
       )}
-      onMouseLeave={() => setConfirming(false)}
     >
       <button
         type="button"
         aria-current={active ? "page" : undefined}
         onClick={onSelect}
-        className="flex w-full cursor-pointer items-center gap-3 rounded-lg p-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 rounded-[22px] p-2 text-left focus-visible:-outline-offset-2"
       >
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-2 text-muted-foreground">
-        {c.thumbnailUrl ? (
-          c.thumbnailKind === "video" ? (
-            <video src={c.thumbnailUrl} muted preload="metadata" className="h-full w-full object-cover" />
-          ) : (
-            <img src={c.thumbnailUrl} alt="" className="h-full w-full object-cover" />
-          )
-        ) : c.thumbnailKind === null ? (
-          <MessageSquare className="h-4 w-4" />
-        ) : (
-          <ImageIcon className="h-4 w-4" />
-        )}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm">{c.title}</div>
-        <div className="text-xs text-muted-foreground">{timeAgo(c.updatedAt)}</div>
-      </div>
+        {thumb}
+        <span className="min-w-0">
+          <span className="block truncate font-semibold">{c.title}</span>
+          <span className="block text-[15px] text-muted-foreground">{timeAgo(c.updatedAt)}</span>
+        </span>
       </button>
+      {/* Touch screens have no hover, so there only the open chat has its buttons. */}
       <div
         className={cn(
-          "invisible absolute inset-y-0 right-1.5 my-auto flex h-8 items-center gap-0.5 rounded-md bg-surface-2 group-focus-within:visible group-hover:visible",
-          // Touch screens have no hover: the open chat keeps its buttons.
-          active && "pointer-coarse:visible",
-          confirming && "visible",
+          "flex shrink-0",
+          !active && "sr-only group-focus-within:not-sr-only group-hover:not-sr-only pointer-coarse:hidden",
         )}
       >
-        {confirming ? (
-          <>
-            <Button size="sm" variant="danger" className="h-7 px-2 text-xs" onClick={onDelete}>
-              Delete
-            </Button>
-            <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Keep" onClick={() => setConfirming(false)}>
-              <X className="h-3.5 w-3.5" />
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Rename chat" onClick={() => {
-              setTitle(c.title);
-              setEditing(true);
-            }}>
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
-            <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Delete chat" onClick={() => setConfirming(true)}>
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          </>
-        )}
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Rename chat"
+          title="Rename"
+          onClick={() => {
+            setTitle(c.title);
+            setEditing(true);
+          }}
+        >
+          <Pencil className="h-[18px] w-[18px]" />
+        </Button>
+        <Button size="icon" variant="ghost" aria-label="Delete chat" title="Delete" onClick={() => setConfirming(true)}>
+          <Trash2 className="h-[18px] w-[18px]" />
+        </Button>
       </div>
     </div>
   );

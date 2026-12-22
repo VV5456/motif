@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ImagePlus, Images, Menu, SquarePen, X } from "lucide-react";
+import { ArrowDown, ImagePlus, ImageIcon, Menu, Plus, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentArtifact, AgentMode, RefMode, TurnStatus } from "@/lib/agent/types";
@@ -13,13 +13,13 @@ import {
   type TurnDTO,
 } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
-import { DemoBadge, ThemeToggle } from "./chrome";
+import { DemoBadge } from "./chrome";
 import { Composer, emptyDraft, type ComposerHandle, type Draft } from "./composer";
-import { EmptyState, type Example } from "./empty-state";
 import { MediaPanel } from "./media-panel";
 import { Sidebar } from "./sidebar";
+import { StartScreen } from "./start-screen";
 import { SendingTurn, TurnView } from "./turn-view";
-import { Button, Mark, cn } from "./ui";
+import { Button, cn } from "./ui";
 
 interface Payload {
   text: string;
@@ -76,7 +76,10 @@ export function ChatApp() {
   }, []);
 
   useEffect(() => {
-    api.config().then((c) => setMode(c.mode)).catch(() => {});
+    api
+      .config()
+      .then((c) => setMode(c.mode))
+      .catch(() => {});
     refreshList();
   }, [refreshList]);
 
@@ -143,7 +146,7 @@ export function ChatApp() {
   const onResults = useCallback((turnId: string, found: AgentArtifact[]) => {
     setResults((r) => ({ ...r, [turnId]: found }));
   }, []);
-  // Newest first. A photo sent again by Retry or Regenerate is listed once.
+  // Newest first. A photo sent again by Try again or Regenerate is listed once.
   const made = turns.flatMap((t) => results[t.id] ?? []).reverse();
   const uploads = [
     ...new Map(
@@ -199,7 +202,7 @@ export function ChatApp() {
       addTurn(res, { status: "running", responseId: res.responseId, snapshot: res.snapshot, errorMessage: null });
       if (here) setActive({ turnId: res.turnId, responseId: res.responseId, status: "running" });
     } catch (err) {
-      // The agent refused it, but the message is saved: show it in the thread with Retry.
+      // The agent refused it, but the message is saved: show it in the thread with Try again.
       if (err instanceof ApiError && err.saved) {
         addTurn(err.saved, { status: "failed", responseId: null, snapshot: null, errorMessage: err.message });
         return;
@@ -283,33 +286,28 @@ export function ChatApp() {
     },
   };
 
-  const runExample = async (example: Example) => {
-    const payload: Payload = { text: example.prompt, attachments: [], refs: [], refMode: "edit" };
-    if (!example.attach) {
-      void send(payload);
-      return;
-    }
-    const from = routeRef.current;
-    setSending(true);
-    setOutgoing({
-      ...payload,
-      attachments: [{ id: "sample", kind: "image", previewUrl: example.attach, mimeType: "image/jpeg", name: null }],
-      since: Date.now(),
-    });
-    try {
-      const blob = await (await fetch(example.attach)).blob();
-      const file = new File([blob], "sample-photo.jpg", { type: "image/jpeg" });
-      const dto = await api.uploadFile(file);
-      if (routeRef.current !== from) {
-        setSending(false);
-        return;
-      }
-      await send({ ...payload, attachments: [dto] });
-    } catch (err) {
-      setSending(false);
-      setOutgoing(null);
-      setSendError({ message: err instanceof ApiError ? err.message : "Couldn't load the sample photo. Try again." });
-    }
+  const pickIdea = (text: string) => {
+    setDraft((d) => ({ ...d, text }));
+    composerRef.current?.focus();
+  };
+
+  // ---- the chat list covers the page, so focus moves into it and back out ----
+  const drawerRef = useRef<HTMLElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (drawer) drawerRef.current?.querySelector<HTMLElement>("[data-close]")?.focus();
+    else openerRef.current?.focus();
+    if (!drawer) openerRef.current = null;
+  }, [drawer]);
+  const openDrawer = () => {
+    openerRef.current = document.activeElement as HTMLElement | null;
+    setDrawer(true);
+  };
+  /** Closes it to go somewhere else, so focus doesn't return to the menu button. */
+  const leaveDrawer = () => {
+    openerRef.current = null;
+    setDrawer(false);
+    setTimeout(() => composerRef.current?.focus());
   };
 
   // ---- stick to the bottom while new content streams in --------------------
@@ -327,6 +325,8 @@ export function ChatApp() {
       if (atBottom.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(content);
+    // The message box growing makes the chat shorter.
+    observer.observe(el);
     return () => observer.disconnect();
   }, [conv?.id, convState, showEmpty]);
   useEffect(() => {
@@ -342,40 +342,59 @@ export function ChatApp() {
   const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
 
   const newChat = () => {
-    setDrawer(false);
     setDraft(emptyDraft);
     router.push("/");
-    composerRef.current?.focus();
+    leaveDrawer();
   };
 
   // A chat belongs to the engine that made it; the other one can show it but not continue it.
   const otherMode = !!(conv?.mode && mode && conv.mode !== mode);
   const busy = running || sending || otherMode;
-  const editing = draft.refs.length > 0;
+  const placeholder =
+    draft.refs.length > 0
+      ? draft.refMode === "edit"
+        ? "What should change?"
+        : "Describe the new picture"
+      : running
+        ? active?.status === "waiting"
+          ? "Answer above to continue"
+          : "Write your next message"
+        : !showEmpty
+          ? "What next?"
+          : draft.attachments.length > 0
+            ? "Describe the change"
+            : "Describe it";
+  // On the start screen, a photo that was just added fills the background.
+  const added = draft.attachments.find((a) => a.status !== "error");
+  const photo = added?.localPreview ?? (added?.dto?.kind === "image" ? added.dto.previewUrl : null);
+  const panel = cn(
+    "flex flex-wrap items-center gap-3 rounded-[28px] py-2 pr-2 pl-5",
+    showEmpty ? "bg-panel/90 backdrop-blur-2xl" : "bg-surface",
+  );
 
   const composer = otherMode ? (
-    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm">
-      <span className="flex-1 text-muted-foreground">
+    <div className={panel}>
+      <span className="min-w-52 flex-1 py-1.5">
         {conv?.mode === "mock"
           ? "This chat was made in demo mode. Start a new chat to use the real agent."
           : "This chat was made with the real agent. Start a new chat to use demo mode."}
       </span>
-      <Button variant="primary" size="sm" onClick={newChat}>
+      <Button variant="primary" onClick={newChat}>
         New chat
       </Button>
     </div>
   ) : (
     <>
       {sendError ? (
-        <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-danger/30 bg-danger-soft/50 px-3 py-2 text-sm">
-          <span className="flex-1">{sendError.message}</span>
+        <div role="alert" className={cn(panel, "mb-2 gap-1")}>
+          <span className="min-w-52 flex-1 py-1.5 text-danger">{sendError.message}</span>
           {sendError.retry ? (
-            <Button size="sm" variant="outline" onClick={() => send(sendError.retry!)} disabled={busy}>
-              Retry
+            <Button variant="primary" onClick={() => send(sendError.retry!)} disabled={busy}>
+              Try again
             </Button>
           ) : null}
-          <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Dismiss" onClick={() => setSendError(null)}>
-            <X className="h-3.5 w-3.5" />
+          <Button size="icon" variant="ghost" aria-label="Dismiss" title="Dismiss" onClick={() => setSendError(null)}>
+            <X className="h-5 w-5" />
           </Button>
         </div>
       ) : null}
@@ -389,26 +408,16 @@ export function ChatApp() {
         stopping={stopping}
         sending={sending}
         autoFocus
-        placeholder={
-          editing
-            ? draft.refMode === "edit"
-              ? "Describe the change, for example: make the background a sunny beach"
-              : "Describe the new image, for example: the same mug on a picnic table"
-            : running
-              ? active?.status === "waiting"
-                ? "Answer the card above to continue…"
-                : "You can write your next message"
-              : turns.length > 0
-                ? "Ask for a change or a new image"
-                : undefined
-        }
+        glass={showEmpty}
+        placeholder={placeholder}
       />
     </>
   );
+  const canShowMedia = !showEmpty && convState !== "missing" && convState !== "error";
 
   return (
     <div
-      className="flex h-dvh"
+      className="relative flex h-dvh overflow-hidden"
       onKeyDown={(e) => {
         // Escape in the full-size view only closes that view.
         if (e.key !== "Escape" || (e.target as Element).closest("dialog")) return;
@@ -431,107 +440,126 @@ export function ChatApp() {
       }}
     >
       {dropping ? (
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/85">
-          <p className="flex items-center gap-3 rounded-2xl border border-border bg-surface px-6 py-4 font-medium">
-            <ImagePlus className="h-5 w-5 text-accent" /> Drop your photo to use it
-          </p>
+        <div className="pointer-events-none fixed inset-0 z-50 bg-background/85 p-4">
+          <div className="flex h-full flex-col items-center justify-center gap-6 rounded-[28px] border-2 border-dashed border-foreground text-center">
+            <ImagePlus className="h-12 w-12" strokeWidth={1.5} />
+            <p className="text-[34px] leading-tight font-medium tracking-tight text-balance sm:text-[56px]">
+              Drop your photo to use it
+            </p>
+          </div>
         </div>
       ) : null}
-      {/* Sidebar: fixed column on desktop, drawer on small screens */}
-      <aside
+
+      {/* The chat list slides over the page. */}
+      <div
+        aria-hidden
+        onClick={() => setDrawer(false)}
         className={cn(
-          "fixed inset-y-0 left-0 z-40 w-72 border-r border-border bg-background transition-[translate,visibility] duration-200 md:visible md:static md:translate-x-0",
-          drawer ? "visible translate-x-0" : "invisible -translate-x-full",
+          "fixed inset-0 z-40 bg-black/60 transition-opacity duration-200",
+          !drawer && "pointer-events-none opacity-0",
+        )}
+      />
+      <aside
+        ref={drawerRef}
+        inert={!drawer}
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 w-full bg-panel transition-transform duration-200 motion-reduce:transition-none sm:w-[400px] sm:rounded-r-[28px]",
+          !drawer && "-translate-x-full",
         )}
       >
-        <div className="flex h-14 items-center justify-between px-4">
-          <button className="flex cursor-pointer items-center gap-2.5 text-lg font-semibold tracking-tight" onClick={newChat}>
-            <Mark className="h-5 w-5" />
-            Motif
-          </button>
-          <Button size="icon" variant="ghost" className="md:hidden" aria-label="Close menu" onClick={() => setDrawer(false)}>
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-        <div className="h-[calc(100%-3.5rem)]">
-          <Sidebar
-            conversations={conversations}
-            activeId={conv?.id ?? null}
-            state={listState}
-            onReload={refreshList}
-            onSelect={(id) => {
-              setDrawer(false);
-              router.push(`/c/${id}`);
-            }}
-            onNew={newChat}
-            onRename={async (id, title) => {
-              try {
-                await api.rename(id, title);
-                setConv((c) => (c?.id === id ? { ...c, title } : c));
-                refreshList();
-              } catch {
-                setSendError({ message: "Couldn't rename that chat. Try again." });
-              }
-            }}
-            onDelete={async (id) => {
-              try {
-                await api.remove(id);
-                if (conv?.id === id) router.push("/");
-                refreshList();
-              } catch (err) {
-                setSendError({
-                  message: err instanceof ApiError ? err.message : "Couldn't delete that chat.",
-                });
-              }
-            }}
-          />
-        </div>
+        <Sidebar
+          conversations={conversations}
+          activeId={conv?.id ?? null}
+          state={listState}
+          onReload={refreshList}
+          onClose={() => setDrawer(false)}
+          onSelect={(id) => {
+            router.push(`/c/${id}`);
+            leaveDrawer();
+          }}
+          onNew={newChat}
+          onRename={async (id, title) => {
+            try {
+              await api.rename(id, title);
+              setConv((c) => (c?.id === id ? { ...c, title } : c));
+              refreshList();
+            } catch {
+              setSendError({ message: "Couldn't rename that chat. Try again." });
+            }
+          }}
+          onDelete={async (id) => {
+            try {
+              await api.remove(id);
+              if (conv?.id === id) router.push("/");
+              refreshList();
+            } catch (err) {
+              setSendError({
+                message: err instanceof ApiError ? err.message : "Couldn't delete that chat.",
+              });
+            }
+          }}
+        />
       </aside>
-      {drawer ? <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setDrawer(false)} /> : null}
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4">
-          <Button size="icon" variant="ghost" className="md:hidden" aria-label="Open menu" onClick={() => setDrawer(true)}>
-            <Menu className="h-4 w-4" />
-          </Button>
-          <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{conv?.title ?? ""}</h2>
-          {!showEmpty ? (
-            <Button size="icon" variant="ghost" className="md:hidden" aria-label="Start a new chat" onClick={newChat}>
-              <SquarePen className="h-4 w-4" />
-            </Button>
-          ) : null}
-          {!showEmpty && convState !== "missing" && convState !== "error" ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className={cn("px-2.5", mediaOpen && "bg-surface-2 text-foreground")}
-              aria-label={mediaOpen ? "Hide media" : "Show media"}
-              aria-expanded={mediaOpen}
-              title="Media in this chat"
-              onClick={() => setMediaOpen(!mediaOpen)}
-            >
-              <Images className="h-4 w-4" />
-              <span className="hidden sm:inline">Media</span>
-              {made.length + uploads.length > 0 ? (
-                <span className="text-xs tabular-nums">{made.length + uploads.length}</span>
-              ) : null}
-            </Button>
-          ) : null}
-          {mode === "mock" ? <DemoBadge /> : null}
-          <ThemeToggle />
-        </header>
-
+      <main inert={drawer} className="flex min-w-0 flex-1 flex-col">
         {showEmpty ? (
-          <div className="flex flex-1 flex-col overflow-y-auto">
-            <EmptyState onExample={runExample} disabled={busy}>
-              {composer}
-            </EmptyState>
-          </div>
+          <StartScreen
+            photo={photo}
+            onIdea={pickIdea}
+            menu={
+              <>
+                {mode === "mock" ? <DemoBadge glass /> : null}
+                <Button variant="glass" aria-label="Your chats" onClick={openDrawer}>
+                  <Menu className="h-5 w-5" />
+                  <span className={cn(mode === "mock" && "hidden sm:inline")}>Your chats</span>
+                </Button>
+              </>
+            }
+          >
+            {composer}
+          </StartScreen>
         ) : (
           <>
+            <header className="flex shrink-0 items-center gap-3 p-2 sm:px-5 sm:py-3">
+              <div className="flex flex-1 items-center gap-1">
+                <Button size="icon" variant="ghost" aria-label="Your chats" title="Your chats" onClick={openDrawer}>
+                  <Menu className="h-[22px] w-[22px]" />
+                </Button>
+                <button
+                  type="button"
+                  title="Start a new chat"
+                  onClick={newChat}
+                  className="flex h-11 cursor-pointer items-center rounded-full px-2 text-[19px] font-semibold tracking-tight transition hover:text-foreground/80"
+                >
+                  Motif
+                </button>
+              </div>
+              <h1 className="min-w-0 truncate font-medium text-muted-foreground max-sm:sr-only sm:max-w-[45%]">
+                {conv?.title ?? outgoing?.text ?? ""}
+              </h1>
+              <div className="flex flex-1 items-center justify-end gap-1">
+                {mode === "mock" ? <DemoBadge className="mr-1 hidden min-[380px]:block" /> : null}
+                {canShowMedia ? (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className={cn(mediaOpen && "bg-surface-2")}
+                    aria-label={mediaOpen ? "Hide media" : "Show media"}
+                    aria-expanded={mediaOpen}
+                    title="Media in this chat"
+                    onClick={() => setMediaOpen(!mediaOpen)}
+                  >
+                    <ImageIcon className="h-[22px] w-[22px]" />
+                  </Button>
+                ) : null}
+                <Button size="icon" variant="ghost" aria-label="New chat" title="New chat" onClick={newChat}>
+                  <Plus className="h-[22px] w-[22px]" />
+                </Button>
+              </div>
+            </header>
             <div
               ref={scrollRef}
-              className="flex-1 overflow-y-auto overscroll-contain"
+              className="fade-edges flex-1 [scrollbar-gutter:stable_both-edges] overflow-y-auto overscroll-contain"
               onScroll={(e) => {
                 const el = e.currentTarget;
                 const last = lastScroll.current;
@@ -544,25 +572,30 @@ export function ChatApp() {
                 setScrolledUp(!atBottom.current);
               }}
             >
-              <div ref={contentRef} className="mx-auto w-full max-w-3xl space-y-10 px-4 py-6">
+              <div
+                ref={contentRef}
+                className="mx-auto w-full max-w-[816px] space-y-9 px-4 py-7 text-[17px] leading-normal sm:px-7"
+              >
                 {convState === "loading" ? (
                   <div className="space-y-4">
-                    <div className="shimmer ml-auto h-10 w-2/3 rounded-2xl" />
-                    <div className="shimmer aspect-[4/3] w-full max-w-xl rounded-2xl" />
+                    <div className="ml-auto h-12 w-1/2 animate-pulse rounded-3xl bg-surface" />
+                    <div className="aspect-square w-full max-w-[440px] animate-pulse rounded-[22px] bg-panel" />
                   </div>
                 ) : null}
                 {convState === "missing" ? (
                   <div className="py-20 text-center">
-                    <p className="text-muted-foreground">This chat doesn&apos;t exist anymore.</p>
-                    <Button variant="primary" className="mt-4" onClick={newChat}>
+                    <p className="text-2xl font-medium tracking-tight">This chat doesn&apos;t exist anymore.</p>
+                    <Button size="lg" variant="primary" className="mt-6" onClick={newChat}>
                       Start a new chat
                     </Button>
                   </div>
                 ) : null}
                 {convState === "error" ? (
                   <div className="py-20 text-center">
-                    <p className="text-muted-foreground">Couldn&apos;t load this chat. Check that the app is still running.</p>
-                    <Button variant="outline" className="mt-4" onClick={() => setConvState("loading")}>
+                    <p className="text-2xl font-medium tracking-tight text-balance">
+                      Couldn&apos;t load this chat. Check that the app is still running.
+                    </p>
+                    <Button size="lg" variant="primary" className="mt-6" onClick={() => setConvState("loading")}>
                       Try again
                     </Button>
                   </div>
@@ -597,16 +630,18 @@ export function ChatApp() {
               </div>
             </div>
             {convState === "idle" || convState === "loading" ? (
-              <div className="relative mx-auto w-full max-w-3xl px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <div className="relative mx-auto w-full max-w-[816px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-7 sm:pb-6">
                 {scrolledUp ? (
                   <Button
                     size="icon"
-                    variant="outline"
                     aria-label="Scroll to the latest"
-                    className="absolute -top-10 left-1/2 -translate-x-1/2 rounded-full bg-surface"
-                    onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })}
+                    title="Scroll to the latest"
+                    className="absolute -top-14 left-1/2 -translate-x-1/2 bg-surface-2 shadow-lg shadow-black/40 hover:bg-border"
+                    onClick={() =>
+                      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
+                    }
                   >
-                    <ArrowDown className="h-4 w-4" />
+                    <ArrowDown className="h-5 w-5" />
                   </Button>
                 ) : null}
                 {composer}
@@ -617,12 +652,13 @@ export function ChatApp() {
       </main>
 
       {/* A column on wide screens; over the chat on smaller ones. */}
-      {mediaOpen && !showEmpty && convState !== "missing" && convState !== "error" ? (
+      {mediaOpen && canShowMedia ? (
         <>
-          <div className="fixed inset-0 z-30 bg-black/40 xl:hidden" onClick={() => setMediaOpen(false)} />
+          <div className="fixed inset-0 z-30 bg-black/60 xl:hidden" onClick={() => setMediaOpen(false)} />
           <aside
             aria-label="Media in this chat"
-            className="fixed inset-y-0 right-0 z-40 w-80 max-w-[88vw] border-l border-border bg-background xl:static xl:shrink-0"
+            inert={drawer}
+            className="fixed inset-y-0 right-0 z-30 w-full bg-panel sm:w-[360px] sm:rounded-l-[28px] xl:static xl:my-3 xl:mr-3 xl:w-80 xl:shrink-0 xl:rounded-[28px]"
           >
             <MediaPanel
               results={made}

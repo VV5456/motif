@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- local previews and our own API */
-import { ArrowUp, ImageIcon, Link2, Loader2, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, FileX, ImageIcon, Link2, Loader2, Plus, Square, X } from "lucide-react";
 import { forwardRef, useImperativeHandle, useRef, type Dispatch, type SetStateAction } from "react";
 import type { RefMode } from "@/lib/agent/types";
 import type { ArtifactRefDTO, AttachmentDTO } from "@/lib/api-types";
@@ -48,11 +48,13 @@ export const Composer = forwardRef<
     running: boolean;
     stopping: boolean;
     sending: boolean;
-    placeholder?: string;
+    placeholder: string;
     autoFocus?: boolean;
+    /** Sits on a picture. */
+    glass?: boolean;
   }
 >(function Composer(
-  { draft, setDraft, onSend, onStop, running, stopping, sending, placeholder, autoFocus },
+  { draft, setDraft, onSend, onStop, running, stopping, sending, placeholder, autoFocus, glass },
   ref,
 ) {
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -60,9 +62,7 @@ export const Composer = forwardRef<
 
   const uploading = draft.attachments.some((a) => a.status === "uploading");
   const hasContent =
-    draft.text.trim().length > 0 ||
-    draft.refs.length > 0 ||
-    draft.attachments.some((a) => a.status === "ready");
+    draft.text.trim().length > 0 || draft.refs.length > 0 || draft.attachments.some((a) => a.status === "ready");
   // Never leave a photo out silently: a failed one has to be removed first.
   const failed = draft.attachments.some((a) => a.status === "error");
   const canSend = hasContent && !uploading && !failed && !running && !sending;
@@ -82,7 +82,7 @@ export const Composer = forwardRef<
         status: isImage ? "uploading" : "error",
         name: file.name,
         localPreview: isImage ? URL.createObjectURL(file) : null,
-        error: isImage ? undefined : "Only images",
+        error: isImage ? undefined : "Only pictures can be added",
       };
       setDraft((d) => ({ ...d, attachments: [...d.attachments, item] }));
       if (!isImage) continue;
@@ -99,10 +99,7 @@ export const Composer = forwardRef<
     const key = crypto.randomUUID();
     setDraft((d) => ({
       ...d,
-      attachments: [
-        ...d.attachments,
-        { key, status: "uploading", name: url, localPreview: null },
-      ],
+      attachments: [...d.attachments, { key, status: "uploading", name: url, localPreview: null }],
     }));
     api
       .uploadUrl(url)
@@ -112,20 +109,24 @@ export const Composer = forwardRef<
 
   useImperativeHandle(ref, () => ({ focus: () => textRef.current?.focus(), addFiles }));
 
-  const remove = (key: string) =>
-    setDraft((d) => ({ ...d, attachments: d.attachments.filter((a) => a.key !== key) }));
+  const remove = (key: string) => setDraft((d) => ({ ...d, attachments: d.attachments.filter((a) => a.key !== key) }));
 
+  const edit = draft.refMode === "edit";
   return (
     <div
-      className="rounded-2xl border border-border bg-surface shadow-sm transition focus-within:border-muted-foreground/60"
+      className={cn(
+        "flex flex-col gap-1 rounded-[32px] p-2 focus-within:outline-1 focus-within:outline-foreground/30",
+        glass ? "bg-[rgb(28_30_32/0.78)] backdrop-blur-2xl" : "bg-surface",
+      )}
     >
       {draft.attachments.length > 0 || draft.refs.length > 0 ? (
-        <div className="flex flex-wrap gap-2 px-3 pt-3">
+        <div className="grid max-h-44 gap-1 overflow-y-auto rounded-[22px]">
           {draft.refs.map((r) => (
             <Chip
               key={r.falArtifactId}
-              label={draft.refMode === "edit" ? "Editing this" : "Reference"}
-              icon={<ImageIcon className="h-3.5 w-3.5" />}
+              label={edit ? "Editing this" : "Reference"}
+              detail={edit ? "The original is kept" : "Guides the new picture"}
+              icon={<ImageIcon className="h-5 w-5" />}
               preview={r.previewUrl}
               isVideo={r.mediaType === "video"}
               onRemove={() =>
@@ -136,9 +137,12 @@ export const Composer = forwardRef<
           {draft.attachments.map((a) => (
             <Chip
               key={a.key}
-              label={a.error ?? a.name}
+              label={a.name}
+              detail={
+                a.error ?? (a.status === "uploading" ? "Adding…" : a.dto?.kind === "url" ? "Your link" : "Your photo")
+              }
               preview={a.localPreview ?? (a.dto?.kind !== "url" ? a.dto?.previewUrl : null) ?? null}
-              icon={a.dto?.kind === "url" || (!a.localPreview && !a.dto) ? <Link2 className="h-3.5 w-3.5" /> : null}
+              icon={a.status === "error" ? <FileX className="h-5 w-5" /> : <Link2 className="h-5 w-5" />}
               uploading={a.status === "uploading"}
               error={a.status === "error"}
               onRemove={() => remove(a.key)}
@@ -146,70 +150,83 @@ export const Composer = forwardRef<
           ))}
         </div>
       ) : null}
-      <textarea
-        ref={textRef}
-        autoFocus={autoFocus}
-        value={draft.text}
-        rows={1}
-        onChange={(e) => setDraft((d) => ({ ...d, text: e.target.value }))}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            if (canSend) onSend();
-          }
-        }}
-        onPaste={(e) => {
-          const files = Array.from(e.clipboardData.files);
-          if (files.length) {
-            e.preventDefault();
-            addFiles(files);
-            return;
-          }
-          const text = e.clipboardData.getData("text").trim();
-          if (URL_ONLY.test(text)) {
-            e.preventDefault();
-            addUrl(text);
-          }
-        }}
-        aria-label="Message"
-        placeholder={placeholder ?? "Describe an image or add a photo"}
-        className="field-sizing-content block max-h-48 min-h-[52px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base outline-none sm:text-[15px] placeholder:text-muted-foreground"
-      />
-      <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
-        <div className="flex items-center gap-1">
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            onChange={(e) => {
-              addFiles(Array.from(e.target.files ?? []));
-              e.target.value = "";
-            }}
-          />
-          <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()}>
-            <Paperclip className="h-4 w-4" />
-            Add photo
-          </Button>
-        </div>
+      <div className="flex items-end gap-1.5">
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            addFiles(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-12 w-12"
+          aria-label="Add photo"
+          title="Add photo"
+          onClick={() => fileRef.current?.click()}
+        >
+          <Plus className="h-[22px] w-[22px]" />
+        </Button>
+        <textarea
+          ref={textRef}
+          autoFocus={autoFocus}
+          value={draft.text}
+          rows={1}
+          onChange={(e) => setDraft((d) => ({ ...d, text: e.target.value }))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              if (canSend) onSend();
+            }
+          }}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files);
+            if (files.length) {
+              e.preventDefault();
+              addFiles(files);
+              return;
+            }
+            const text = e.clipboardData.getData("text").trim();
+            if (URL_ONLY.test(text)) {
+              e.preventDefault();
+              addUrl(text);
+            }
+          }}
+          aria-label="Message"
+          placeholder={placeholder}
+          className="field-sizing-content block max-h-48 min-h-12 min-w-0 flex-1 resize-none bg-transparent py-3 text-[17px] leading-6 outline-none placeholder:text-muted-foreground"
+        />
         {running ? (
-          <Button variant="outline" size="sm" onClick={onStop} loading={stopping} aria-label="Stop">
-            {!stopping ? <Square className="h-3.5 w-3.5 fill-current" /> : null}
-            Stop
+          <Button
+            variant="primary"
+            size="icon"
+            className="h-12 w-12"
+            onClick={onStop}
+            loading={stopping}
+            aria-label="Stop"
+            title="Stop"
+          >
+            {!stopping ? <Square className="h-4 w-4 fill-current" /> : null}
           </Button>
         ) : (
           <Button
             variant="primary"
             size="icon"
-            className="rounded-full"
+            className="h-12 w-12"
             onClick={onSend}
             disabled={!canSend}
             loading={sending}
             aria-label="Send"
-            title={uploading ? "Waiting for uploads…" : failed ? "Remove the file that couldn't be added first" : "Send"}
+            title={
+              uploading ? "Waiting for uploads…" : failed ? "Remove the file that couldn't be added first" : "Send"
+            }
           >
-            {!sending ? <ArrowUp className="h-4 w-4" /> : null}
+            {!sending ? <ArrowUp className="h-[22px] w-[22px]" /> : null}
           </Button>
         )}
       </div>
@@ -219,6 +236,7 @@ export const Composer = forwardRef<
 
 function Chip({
   label,
+  detail,
   preview,
   isVideo,
   icon,
@@ -227,39 +245,39 @@ function Chip({
   onRemove,
 }: {
   label: string;
+  detail: string;
   preview: string | null;
   isVideo?: boolean;
-  icon?: React.ReactNode;
+  icon: React.ReactNode;
   uploading?: boolean;
   error?: boolean;
   onRemove: () => void;
 }) {
+  const thumb = "h-14 w-14 shrink-0 rounded-[14px] object-cover";
   return (
-    <span
-      className={cn(
-        "inline-flex max-w-64 items-center gap-2 rounded-lg border py-1 pr-1 pl-1 text-xs",
-        error ? "border-danger/50 bg-danger-soft/50 text-danger" : "border-border bg-surface-2",
-      )}
-    >
+    <div className="flex min-w-0 items-center gap-3.5 rounded-[22px] bg-foreground/[0.08] p-1.5">
       {preview ? (
         isVideo ? (
-          <video src={preview} muted className="h-8 w-8 rounded object-cover" />
+          <video src={preview} muted className={thumb} />
         ) : (
-          <img src={preview} alt="" className="h-8 w-8 rounded object-cover" />
+          <img src={preview} alt="" className={thumb} />
         )
       ) : (
-        <span className="flex h-8 w-6 items-center justify-center">{icon}</span>
+        <span className={cn(thumb, "flex items-center justify-center bg-foreground/10")}>{icon}</span>
       )}
-      <span className="truncate">{label}</span>
-      {uploading ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : null}
-      <button
-        type="button"
-        onClick={onRemove}
-        className="rounded p-1 text-muted-foreground hover:bg-border/60 hover:text-foreground cursor-pointer"
-        aria-label={`Remove ${label}`}
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
-    </span>
+      <span className="min-w-0 flex-1 text-[15px] leading-snug">
+        <span className="block truncate font-semibold">{label}</span>
+        <span
+          role={error ? "alert" : undefined}
+          className={cn("block", error ? "text-danger" : "text-muted-foreground")}
+        >
+          {detail}
+        </span>
+      </span>
+      {uploading ? <Loader2 className="h-5 w-5 shrink-0 animate-spin" /> : null}
+      <Button variant="ghost" size="icon" aria-label={`Remove ${label}`} onClick={onRemove}>
+        <X className="h-5 w-5" />
+      </Button>
+    </div>
   );
 }

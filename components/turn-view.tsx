@@ -1,16 +1,24 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- previews come from our own API */
-import { AlertTriangle, Ban, ImageIcon, Link2, RefreshCw, RotateCcw, WifiOff } from "lucide-react";
+import { Link2, RotateCw, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useResponseStream } from "@/hooks/use-response-stream";
 import type { AgentAnswer, AgentArtifact, AgentResponseView, TurnStatus } from "@/lib/agent/types";
-import { artifactMedia, generationRequestIds, isTerminal, modelName, responseCostUsd, responseError, turnStatusFor } from "@/lib/agent/view";
+import {
+  artifactMedia,
+  generationRequestIds,
+  isTerminal,
+  modelName,
+  responseCostUsd,
+  responseError,
+  turnStatusFor,
+} from "@/lib/agent/view";
 import type { TurnDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
 import { AgentOutput, StatusLine, type AnswerState } from "./agent-output";
 import type { ResultActions } from "./cards/media-card";
-import { Button, Mark, formatUsd } from "./ui";
+import { Button, formatUsd } from "./ui";
 
 interface Ended {
   status: TurnStatus;
@@ -118,95 +126,91 @@ export function TurnView({
   const models = [...new Set(results.map(modelName).filter((m) => m !== null))];
   const errorMessage = ended?.error ?? (snapshot && responseError(snapshot)) ?? turn.errorMessage;
 
+  const canRegenerate = status === "completed" && results.length > 0;
+  const regenerate = () => onRegenerate(turn);
+  const costText =
+    cost !== null && (demo || cost > 0) ? `Cost ${formatUsd(cost)}${demo ? " (demo, no credits used)" : ""}` : null;
+
   return (
     <div className="space-y-4">
       <UserBubble turn={turn} />
+      <div className="@container space-y-4">
+        {snapshot ? (
+          <AgentOutput
+            snapshot={snapshot}
+            demo={demo}
+            actions={actions}
+            answerState={answerState}
+            onAnswer={answer}
+            originals={originals}
+            busy={busy}
+            live={!ended}
+            since={state === "lost" ? null : turn.createdAt}
+            onRegenerate={canRegenerate && results.length === 1 ? regenerate : undefined}
+          />
+        ) : null}
 
-      <AgentRow>
-          {snapshot ? (
-            <AgentOutput
-              snapshot={snapshot}
-              demo={demo}
-              actions={actions}
-              answerState={answerState}
-              onAnswer={answer}
-              originals={originals}
-              busy={busy}
-              live={!ended}
-              since={state === "lost" ? null : turn.createdAt}
-            />
-          ) : null}
+        {state === "reconnecting" ? (
+          <p role="status" className="flex items-center gap-2.5 text-muted-foreground">
+            <WifiOff className="h-5 w-5" /> Connection dropped. Reconnecting…
+          </p>
+        ) : null}
+        {state === "lost" ? (
+          <Problem title="Connection lost" text="The agent may still be working. Reconnect to see where it is.">
+            <Button size="lg" variant="primary" onClick={reopen}>
+              Reconnect
+            </Button>
+          </Problem>
+        ) : null}
 
-          {state === "reconnecting" ? (
-            <Notice icon={<WifiOff className="h-4 w-4" />}>Connection dropped. Reconnecting…</Notice>
-          ) : null}
-          {state === "lost" ? (
-            <Notice icon={<WifiOff className="h-4 w-4" />} tone="danger">
-              Lost the connection to the agent.
-              <Button size="sm" variant="outline" onClick={reopen}>
-                Reconnect
-              </Button>
-            </Notice>
-          ) : null}
+        {status === "failed" ? (
+          <Problem title="That one didn’t work" text={errorMessage ?? "Something went wrong while making this."}>
+            <Button size="lg" variant="primary" disabled={busy} onClick={() => onRetry(turn)}>
+              Try again
+            </Button>
+          </Problem>
+        ) : null}
+        {status === "interrupted" ? (
+          <Problem
+            title="This was interrupted"
+            text="The app restarted while this was running, so nothing more will arrive."
+          >
+            <Button size="lg" variant="primary" disabled={busy} onClick={() => onRetry(turn)}>
+              Try again
+            </Button>
+          </Problem>
+        ) : null}
+        {status === "cancelled" ? (
+          <Problem title="Stopped" text="Nothing else will be made.">
+            <Button size="lg" disabled={busy} onClick={() => onRetry(turn)}>
+              Run again
+            </Button>
+          </Problem>
+        ) : null}
 
-          {status === "failed" ? (
-            <div className="rounded-xl border border-danger/30 bg-danger-soft/50 p-3">
-              <div className="flex items-start gap-2 text-sm">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
-                <p>{errorMessage ?? "Something went wrong while making this."}</p>
-              </div>
-              <Button size="sm" variant="outline" className="mt-3" disabled={busy} onClick={() => onRetry(turn)}>
-                <RotateCcw className="h-4 w-4" /> Retry
-              </Button>
-            </div>
-          ) : null}
+        {canRegenerate && results.length > 1 ? (
+          <Button disabled={busy} title="Make another version of these" onClick={regenerate}>
+            <RotateCw className="h-[18px] w-[18px]" /> {results.length === 2 ? "Regenerate both" : "Regenerate all"}
+          </Button>
+        ) : null}
+        {finished && (models.length > 0 || costPending || costText) ? (
+          <p className="flex flex-wrap gap-x-4 text-sm text-muted-foreground">
+            {models.length > 0 ? <span>{models.join(", ")}</span> : null}
+            {costPending ? <span>Checking the cost…</span> : null}
+            {costText ? <span>{costText}</span> : null}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
-          {status === "interrupted" ? (
-            <div className="rounded-xl border border-border bg-surface p-3 text-sm">
-              <p className="text-muted-foreground">
-                This run stopped because the app restarted, so nothing more will arrive.
-              </p>
-              <Button size="sm" variant="outline" className="mt-3" disabled={busy} onClick={() => onRetry(turn)}>
-                <RotateCcw className="h-4 w-4" /> Retry
-              </Button>
-            </div>
-          ) : null}
-
-          {status === "cancelled" ? (
-            <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <Ban className="h-4 w-4" /> Stopped. Nothing else will be generated.
-              </span>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRetry(turn)}>
-                <RotateCcw className="h-4 w-4" /> Run again
-              </Button>
-            </div>
-          ) : null}
-
-          {finished ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              {status === "completed" && results.length > 0 ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  title="Make another version of this"
-                  onClick={() => onRegenerate(turn)}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" /> Regenerate
-                </Button>
-              ) : null}
-              {models.length > 0 ? <span>{models.join(", ")}</span> : null}
-              {costPending ? <span>Checking the cost…</span> : null}
-              {cost !== null && (demo || cost > 0) ? (
-                <span>
-                  Cost {formatUsd(cost)}
-                  {demo ? " (demo, no credits used)" : null}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-      </AgentRow>
+function Problem({ title, text, children }: { title: string; text: string; children: React.ReactNode }) {
+  return (
+    <div role="status" className="flex flex-col items-start gap-4 pt-1.5">
+      <h3 className="text-[28px] leading-tight font-medium tracking-tight">{title}</h3>
+      <p className="text-pretty break-words">{text}</p>
+      {children}
     </div>
   );
 }
@@ -239,18 +243,7 @@ export function SendingTurn({ turn }: { turn: SentMessage & { since: number } })
   return (
     <div className="space-y-4">
       <UserBubble turn={turn} />
-      <AgentRow>
-        <StatusLine label="Sending…" since={turn.since} />
-      </AgentRow>
-    </div>
-  );
-}
-
-function AgentRow({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex gap-3">
-      <Mark className="mt-1 hidden h-5 w-5 shrink-0 sm:block" />
-      <div className="@container min-w-0 flex-1 space-y-3">{children}</div>
+      <StatusLine label="Sending…" since={turn.since} />
     </div>
   );
 }
@@ -259,60 +252,45 @@ type SentMessage = Pick<TurnDTO, "text" | "attachments" | "artifactRefs" | "refM
 
 function UserBubble({ turn }: { turn: SentMessage }) {
   const hasMedia = turn.attachments.length > 0 || turn.artifactRefs.length > 0;
+  const thumb = "h-[88px] w-[88px] rounded-2xl object-cover";
   return (
     <div className="flex flex-col items-end gap-2">
       {hasMedia ? (
         <div className="flex flex-wrap justify-end gap-2">
           {turn.attachments.map((a) =>
             a.kind === "url" && !a.mimeType?.startsWith("image") ? (
-              <span key={a.id} className="inline-flex max-w-64 items-center gap-1.5 truncate rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs">
-                <Link2 className="h-3.5 w-3.5 shrink-0" />
-                {a.name}
+              <span
+                key={a.id}
+                className="inline-flex max-w-64 items-center gap-2 rounded-full bg-surface px-4 py-2.5 text-[15px]"
+              >
+                <Link2 className="h-4 w-4 shrink-0" />
+                <span className="truncate">{a.name}</span>
               </span>
             ) : a.kind === "video" ? (
-              <video key={a.id} src={a.previewUrl} muted className="h-20 w-20 rounded-lg border border-border object-cover" />
+              <video key={a.id} src={a.previewUrl} muted className={thumb} />
             ) : (
-              <img key={a.id} src={a.previewUrl} alt={a.name ?? "Attachment"} className="h-20 w-20 rounded-lg border border-border object-cover" />
+              <img key={a.id} src={a.previewUrl} alt={a.name ?? "Your photo"} className={thumb} />
             ),
           )}
           {turn.artifactRefs.map((r) => (
-            <div key={r.falArtifactId} className="relative">
+            <figure key={r.falArtifactId}>
               {r.mediaType === "video" ? (
-                <video src={r.previewUrl} muted className="h-20 w-20 rounded-lg border border-border object-cover" />
+                <video src={r.previewUrl} muted className={thumb} />
               ) : (
-                <img src={r.previewUrl} alt="Earlier result" className="h-20 w-20 rounded-lg border border-border object-cover" />
+                <img src={r.previewUrl} alt="Earlier result" className={thumb} />
               )}
-              <span className="absolute bottom-1 left-1 inline-flex items-center gap-1 rounded bg-black/60 px-1 text-[10px] text-white">
-                <ImageIcon className="h-2.5 w-2.5" /> {turn.refMode === "edit" ? "editing" : "reference"}
-              </span>
-            </div>
+              <figcaption className="mt-1 text-center text-sm text-muted-foreground">
+                {turn.refMode === "edit" ? "Editing" : "Reference"}
+              </figcaption>
+            </figure>
           ))}
         </div>
       ) : null}
       {turn.text ? (
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-surface-2 px-4 py-2.5 text-[15px] break-words">
+        <div className="max-w-[84%] rounded-3xl bg-surface-2 px-5 py-3 break-words whitespace-pre-wrap sm:max-w-[70%]">
           {turn.text}
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function Notice({
-  icon,
-  children,
-  tone,
-}: {
-  icon: React.ReactNode;
-  children: React.ReactNode;
-  tone?: "danger";
-}) {
-  return (
-    <div
-      className={`flex flex-wrap items-center gap-2 text-sm ${tone === "danger" ? "text-danger" : "text-muted-foreground"}`}
-    >
-      {icon}
-      {children}
     </div>
   );
 }

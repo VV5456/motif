@@ -15,8 +15,8 @@ npm run dev
 ```
 
 Open http://localhost:3000. With no key the app runs in **demo mode**: a scripted agent
-plays realistic runs with sample media and no credits are used. A badge in the header
-says so.
+plays realistic runs with sample media and no credits are used. A "Demo mode" badge at the
+top says so.
 
 ### Use the real agent
 
@@ -30,25 +30,28 @@ without spending credits.
 
 ## What to try
 
-Click any example on the start screen, or type your own:
+The three pictures on the start screen are ideas: click one to put its prompt in the box, then
+send it. Or type your own:
 
 | Try | What happens |
 | --- | --- |
-| *Product shot of a ceramic coffee mug on a marble counter* | Live steps, progress "1 of 2", two images, cost |
-| *Make a poster for my event* | A question card with clickable options and an "Other" box, then results |
-| *A hero shot of a coffee mug, then a matching version at night* | A plan, then each step in order, the second image built from the first |
+| *Product shot of a ceramic coffee mug on a marble counter* | Live steps, two images side by side, cost |
+| *Make a poster for my event* | Questions with clickable answers and a box to type your own, then results |
+| *A coffee cup by the window in the day, then a matching one at night* | A plan, then each step in order, the second image built from the first |
 | *make the cup red*, after a result | An edit of the earlier image, without picking it |
 | *red version*, after a result | The agent asks whether you mean an edit or a new image |
-| Click **Media** at the top of a chat | A side panel with every image in that chat |
-| Attach or paste a photo, or click **Edit a photo** | An edit, shown next to the original |
-| **Edit this** on any image | The image goes into the composer, ready for a change |
+| Click the picture icon at the top of a chat | A side panel with every image in that chat |
+| Click any image | It opens at full size |
+| Add, paste or drop a photo, then say what to change | An edit, shown next to the original |
+| **Edit this** on any image | The image goes into the message box, ready for a change |
+| **Regenerate** under a result | Another version of the same request |
 | **Use as reference** on up to 4 images | A new image guided by them; the originals stay as they are |
 | Ask for a video | The agent says it only makes images for now and offers one |
-| Any prompt containing the word *fail* | One step fails with a readable error; **Retry** works |
+| Any prompt containing the word *fail* | One step fails with a readable error; **Try again** works |
 | **Stop** while it's working | The run is cancelled on the agent side |
 
-Reload mid-run and the run picks up where it was. Past chats in the sidebar reopen with
-all their media, and you can rename or delete them.
+Reload mid-run and the run picks up where it was. **Your chats** (top corner) lists past
+chats. They reopen with all their media, and you can rename or delete them.
 
 ## How it works
 
@@ -80,19 +83,19 @@ Browser (React) ──HTTP + SSE──▶ Next.js API routes ──▶ AgentGate
 On the real agent, these are the model's own decisions. The app gives it what it needs through the SDK:
 
 - **Questions:** every message is sent with `on_ambiguity: "ask"`. The agent's
-  `fal.input_request` becomes a question card.
+  `fal.input_request` becomes a question with clickable answers.
 - **Context:** later messages continue the same fal `conversation`, so "make the cup red" works
   without picking an image.
 - **Earlier results:** picked images are sent as `fal.input_artifact`.
 - **Edit or new image:** the SDK has no setting for this, so a short note with each message says
   whether the user picked an image to edit, picked references, or is following up
   (`lib/agent/preferences.ts`). If it's unclear, the note asks the agent to check with the user.
-- **Plans:** plan blocks are shown as numbered steps. For several connected pieces, the note asks
+- **Plans:** plan blocks are shown as numbered steps while the agent works, then fold away. For several connected pieces, the note asks
   for a plan first.
 
 - **Replies:** the agent writes them itself. The note asks it to say which model it's using and why,
   then to check the finished image against the request.
-- **Work log:** "Worked for 2.0s" lists the agent's tool calls from the SDK's `fal.activities`, with
+- **Work log:** "Worked for 2.0s" opens to show the plan, the steps and the agent's tool calls from the SDK's `fal.activities`, with
   the raw result of each under **Output**. The time covers those calls, not the image generation.
 
 The demo agent imitates these decisions with simple word rules (`lib/agent/mock/router.ts`).
@@ -117,7 +120,7 @@ illustrative and marked "no credits used".
 ```
 app/(chat)/            chat shell (shared layout, so streams survive navigation)
 app/api/               chat, responses/[id]/{stream,answer,cancel}, uploads, conversations, media, config
-components/            chat-app, turn-view, agent-output, composer, sidebar, cards/
+components/            chat-app, start-screen, turn-view, agent-output, composer, sidebar, media-panel, cards/
 hooks/                 use-response-stream (EventSource, ordering, 1/2/4 s reconnect)
 lib/agent/             gateway, live, view helpers, watcher, mock/ (runtime, scenarios, router)
 lib/db/                schema + repository (Node's built-in node:sqlite)
@@ -155,4 +158,4 @@ key can still get a clarifying question, and gives real responses to check the m
 
 There are no accounts, payments or projects, and no video, audio or 3D output, and history lives in one
 local SQLite file. Demo-mode runs live in memory, so a server restart marks in-flight runs
-as *interrupted* and offers Retry. Live runs survive on fal and resume.
+as *interrupted* and offers to try again. Live runs survive on fal and resume.

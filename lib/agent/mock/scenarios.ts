@@ -341,7 +341,7 @@ export function failScenario(): Scenario {
       {
         code: "model_timeout",
         message:
-          "The image model timed out before finishing the second image. The first one is kept above. Retry to try again.",
+          "The image model timed out before finishing the second image. The first one is kept above.",
       },
       IMAGE_COST * made.length,
     );
