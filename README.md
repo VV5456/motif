@@ -89,6 +89,11 @@ On the real agent, these are the model's own decisions. The app gives it what it
 - **Plans:** plan blocks are shown as numbered steps. For several connected pieces, the note asks
   for a plan first.
 
+- **Replies:** the agent writes them itself. The note asks it to say which model it's using and why,
+  then to check the finished image against the request.
+- **Work log:** "Worked for 2.0s" lists the agent's tool calls from the SDK's `fal.activities`, with
+  the raw result of each under **Output**. The time covers those calls, not the image generation.
+
 The demo agent imitates these decisions with simple word rules (`lib/agent/mock/router.ts`).
 
 ### Models

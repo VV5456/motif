@@ -1,4 +1,5 @@
 import type {
+  AgentActivity,
   AgentAnswer,
   AgentArtifact,
   AgentFailure,
@@ -25,6 +26,8 @@ export class CancelledError extends Error {
     super("cancelled");
   }
 }
+
+type ToolOutput = Extract<AgentActivity, { kind: "tool" }>["output"];
 
 /** A scripted scenario: an async function driving a response through the runtime. */
 export type Scenario = (rt: ScenarioRuntime) => Promise<void>;
@@ -115,6 +118,32 @@ export class ScenarioRuntime {
     this.update((r) => {
       const item = r.output.find((i) => i.id === id) as T | undefined;
       if (item) change(item);
+    });
+  }
+
+  /** Records a tool call the way the live agent does: running first, then its result. */
+  async tool(name: string, label: string, ms: number, output: ToolOutput): Promise<void> {
+    const id = mockId("call");
+    const started = Date.now();
+    this.update((r) => {
+      (r.fal.activities ??= []).push({
+        id,
+        turn_id: r.id,
+        label,
+        status: "running",
+        started_at: started,
+        kind: "tool",
+        node: "tools",
+        name,
+        arguments: {},
+      });
+    });
+    await this.wait(ms);
+    this.update((r) => {
+      const call = r.fal.activities?.find((a) => a.id === id);
+      if (call?.kind !== "tool") return;
+      const ended = Date.now();
+      Object.assign(call, { status: "completed", ended_at: ended, duration_ms: ended - started, output });
     });
   }
 

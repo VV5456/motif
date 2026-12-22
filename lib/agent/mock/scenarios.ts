@@ -20,6 +20,10 @@ const MEDIA = {
 
 const IMAGE_MODEL = "FLUX.1 [schnell]";
 const EDIT_MODEL = "Nano Banana 2.1";
+const ENDPOINTS: Record<string, string> = {
+  [IMAGE_MODEL]: "fal-ai/flux/schnell",
+  [EDIT_MODEL]: "google/nano-banana-2.1/edit",
+};
 const IMAGE_COST = 0.003;
 const EDIT_COST = 0.045;
 
@@ -35,7 +39,7 @@ async function understand(rt: ScenarioRuntime, name = "Understanding your reques
 async function chooseModel(rt: ScenarioRuntime, model: string) {
   const op = operation("model_selection", "Choosing a model");
   rt.push(op);
-  await rt.wait(1000);
+  await rt.tool("get_model_schema", "Fetching model", 1000, { endpointId: ENDPOINTS[model], title: model });
   rt.patch<AgentOperation>(op.id, (o) => {
     o.status = "completed";
     o.name = `Chose ${model}`;
@@ -49,6 +53,13 @@ async function generateImages(
   opts: { failAfter?: number; label?: string; model?: string } = {},
 ): Promise<AgentArtifact[]> {
   const total = urls.length;
+  await rt.tool("submit_single_model_run", "Calling model", 500, {
+    runId: mockId("run"),
+    status: "queued",
+    attempt: 1,
+    message: "Demo run. Nothing was sent to fal.",
+    requestId: mockId("req"),
+  });
   const op = operation("generation", opts.label ?? `Generating ${total} images`, total);
   rt.push(op);
   const made: AgentArtifact[] = [];
@@ -108,7 +119,7 @@ async function makeImages(rt: ScenarioRuntime, prompt: string) {
   const made = await generateImages(rt, urls);
   rt.push(
     textMessage(
-      "Here are **two variations**. Pick the one you like and use **Edit this** to refine it.",
+      `I used ${IMAGE_MODEL} to make **two variations**. Both match your request; pick one and use **Edit this** to refine it.`,
     ),
   );
   rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: IMAGE_COST * made.length });
@@ -175,7 +186,7 @@ export function clarifyScenario(): Scenario {
     const made = await generateImages(rt, isStory ? MEDIA.bakeryStory : MEDIA.bakeryFeed);
     rt.push(
       textMessage(
-        `Two ${isStory ? "story" : "feed"} options with a ${styleText} look. Want a version with your bakery's name on it? Just ask.`,
+        `I used ${IMAGE_MODEL} to make two ${isStory ? "story" : "feed"} options. Both have the ${styleText} look you picked.`,
       ),
     );
     rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: IMAGE_COST * made.length });
@@ -220,8 +231,8 @@ async function makeEdit(rt: ScenarioRuntime, earlier: boolean) {
   rt.push(
     textMessage(
       earlier
-        ? "Done. I changed your latest image rather than starting over. Ask for another tweak any time."
-        : "Done. Your original is on the left and the edit is on the right. Ask for another tweak any time.",
+        ? `I used ${EDIT_MODEL} to make the change. I changed your latest image rather than starting over, so the rest of the scene stays the same.`
+        : `I used ${EDIT_MODEL} to make the change. Your original is on the left and the edit is on the right, with the rest of the scene kept the same.`,
     ),
   );
   rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: EDIT_COST });
@@ -239,7 +250,11 @@ export function referenceScenario(): Scenario {
       label: "Making a new image from your references",
       model: EDIT_MODEL,
     });
-    rt.push(textMessage("Here is a new image guided by your references. The originals are unchanged."));
+    rt.push(
+      textMessage(
+        `I used ${EDIT_MODEL} to make a new image guided by your references. The originals are unchanged.`,
+      ),
+    );
     rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: EDIT_COST });
   };
 }
@@ -264,7 +279,11 @@ export function seriesScenario(prompt: string): Scenario {
       label: "Step 2 of 2: matching version",
       model: EDIT_MODEL,
     });
-    rt.push(textMessage("Both pieces are ready. The second was made from the first, so they match."));
+    rt.push(
+      textMessage(
+        `Both pieces are ready. I used ${IMAGE_MODEL} for the first and ${EDIT_MODEL} to make the second from it, so they match.`,
+      ),
+    );
     rt.finish({
       finalArtifactIds: [...first, ...second].map((a) => a.id),
       costUsd: IMAGE_COST + EDIT_COST,

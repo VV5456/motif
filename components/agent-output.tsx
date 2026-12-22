@@ -16,6 +16,7 @@ import { MediaCard, OriginalThumb, type ResultActions } from "./cards/media-card
 import { BlockView } from "./cards/plan-steps";
 import { QuestionCard } from "./cards/question-card";
 import { StepRow } from "./cards/step-row";
+import { WorkLog } from "./cards/work-log";
 
 type Group =
   | { kind: "steps"; key: string; ops: AgentOperation[] }
@@ -93,6 +94,7 @@ export function AgentOutput({
 
   return (
     <div className="space-y-3">
+      <WorkLog activities={snapshot.fal.activities ?? []} live={live && !stopped} />
       {group(resultsByStep(snapshot.output)).map((g) => {
         if (g.kind === "steps") {
           return (

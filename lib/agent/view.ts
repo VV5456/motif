@@ -1,4 +1,5 @@
 import type {
+  AgentActivity,
   AgentArtifact,
   AgentInputRequest,
   AgentResponse,
@@ -112,6 +113,21 @@ export function generationRequestIds(response: AgentResponse): string[] {
     if (typeof id === "string") ids.add(id);
   }
   return [...ids];
+}
+
+/** Time the agent spent on its tools. Tools that ran side by side count once. */
+export function workedMs(activities: AgentActivity[]): number {
+  const spans = activities
+    .filter((a) => a.ended_at !== undefined)
+    .map((a) => [a.started_at, a.ended_at!] as const)
+    .sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let until = 0;
+  for (const [start, end] of spans) {
+    total += Math.max(0, end - Math.max(start, until));
+    until = Math.max(until, end);
+  }
+  return total;
 }
 
 /** The first file of an artifact, which is the media itself for image and video. */

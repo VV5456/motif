@@ -24,7 +24,11 @@ const PICKED: Record<RefMode, string> = {
 };
 const SEVERAL =
   "If I asked for several connected pieces, start with a short numbered plan, then make them in order, using the earlier ones as references so they match.";
-const REPLY = "Apart from a plan, keep your reply to one or two short sentences about the images.";
+const REPLY = [
+  "When you start an image, please tell me in one short sentence which model you're using and what you're doing with it, like \"I'm using Nano Banana 2.1 to recolor the chair while keeping the original room.\"",
+  "Once it's ready, please look at it and tell me in one sentence whether it matches what I asked for, and for an edit, what stayed the same.",
+  "No need to mention the price, since the app shows it.",
+].join(" ");
 
 /** The note for one message: only the parts that fit where it falls in the chat. */
 export function noteFor(context: TurnContext): string {
