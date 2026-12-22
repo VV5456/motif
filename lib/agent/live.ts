@@ -12,12 +12,14 @@ import { toView } from "./view";
  */
 export class LiveAgent implements AgentGateway {
   readonly mode = "live" as const;
-  private readonly fal: FalClient;
+  private client?: FalClient;
 
-  constructor() {
+  /** Made on first use, so a missing key is an error on the message and not a broken app. */
+  private get fal(): FalClient {
+    if (this.client) return this.client;
     const key = process.env.FAL_KEY;
-    if (!key) throw new Error("AGENT_MODE=live needs FAL_KEY in .env.local");
-    this.fal = createFalClient({ credentials: key });
+    if (!key) throw Object.assign(new Error("AGENT_MODE=live needs FAL_KEY"), { name: "MissingKeyError" });
+    return (this.client = createFalClient({ credentials: key }));
   }
 
   async start(req: AgentRequest, opts: { idempotencyKey: string } & TurnContext) {

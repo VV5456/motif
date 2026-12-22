@@ -230,6 +230,11 @@ export const Composer = forwardRef<
           </Button>
         )}
       </div>
+      {running && hasContent ? (
+        <p role="status" className="px-4 pb-1.5 text-[15px] text-muted-foreground">
+          You can send this when the current one is done.
+        </p>
+      ) : null}
     </div>
   );
 });

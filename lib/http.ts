@@ -14,6 +14,27 @@ export function jsonError(
 }
 
 /**
+ * Refuses requests that another website sends through the user's browser. Without this, any page
+ * open while the app runs could start paid runs. Every route that changes something calls it.
+ * It isn't a proxy.ts because that would cut uploads off at 10 MB.
+ */
+export function crossSiteError(request: Request): Response | null {
+  const site = request.headers.get("sec-fetch-site");
+  const origin = request.headers.get("origin");
+  let own: boolean;
+  if (site) {
+    own = site === "same-origin" || site === "none";
+  } else if (origin) {
+    // Browsers leave Sec-Fetch-Site out on plain http, except on localhost.
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    own = URL.canParse(origin) && new URL(origin).host === host;
+  } else {
+    own = true; // Not a browser, such as curl.
+  }
+  return own ? null : jsonError("This request came from another website, so it was refused.", 403, "cross_site");
+}
+
+/**
  * Turns SDK and mock errors into plain-language messages (PRD: errors say what happened
  * and what to do). AgentRequestError is duck-typed so mock mode never loads the SDK.
  */
@@ -25,7 +46,14 @@ export function agentErrorMessage(
   if (err instanceof MockNotFoundError) {
     return error("This run is no longer available. The server restarted. Retry to run it again.", 410, "interrupted");
   }
-  const { status, message } = (err ?? {}) as { status?: number; message?: string };
+  const { status, message, name } = (err ?? {}) as { status?: number; message?: string; name?: string };
+  if (name === "MissingKeyError") {
+    return error(
+      "AGENT_MODE is live, but FAL_KEY isn't set. Add it to .env.local and restart, or remove AGENT_MODE to use demo mode.",
+      500,
+      "no_key",
+    );
+  }
   // Checked before 401/403: fal can report an empty balance as a locked user.
   if (status === 402 || isNoCredits(message)) return error(NO_CREDITS_MESSAGE, 502, "no_credits");
   if (status === 401 || status === 403) {

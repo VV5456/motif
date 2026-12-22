@@ -17,12 +17,14 @@ import {
   setTurnStatus,
   type TurnInput,
 } from "@/lib/db/repository";
-import { agentErrorMessage, jsonError } from "@/lib/http";
+import { agentErrorMessage, crossSiteError, jsonError } from "@/lib/http";
 
+const MAX_TEXT = 4000;
+const MAX_ATTACHMENTS = 8;
 const Body = z.object({
   conversationId: z.string().min(1).optional(),
-  text: z.string().max(4000).default(""),
-  attachmentIds: z.array(z.string()).max(8).default([]),
+  text: z.string().default(""),
+  attachmentIds: z.array(z.string()).default([]),
   artifactRefs: z.array(z.string()).max(4).default([]),
   refMode: z.enum(["edit", "reference"]).default("edit"),
   again: z.boolean().default(false),
@@ -30,11 +32,19 @@ const Body = z.object({
 
 /** Starts an agent response for a conversation and returns its id and first snapshot. */
 export async function POST(request: Request) {
+  const refused = crossSiteError(request);
+  if (refused) return refused;
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("Invalid request.", 400);
   const { text, attachmentIds, artifactRefs, refMode, again } = parsed.data;
   if (!text.trim() && attachmentIds.length === 0 && artifactRefs.length === 0) {
     return jsonError("Describe what you want to make.", 400);
+  }
+  if (text.length > MAX_TEXT) {
+    return jsonError(`That message is too long. Keep it under ${MAX_TEXT.toLocaleString("en-US")} characters.`, 400);
+  }
+  if (attachmentIds.length > MAX_ATTACHMENTS) {
+    return jsonError(`You can add up to ${MAX_ATTACHMENTS} pictures to a message. Remove some and send again.`, 400);
   }
 
   const gateway = getGateway();

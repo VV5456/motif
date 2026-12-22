@@ -3,10 +3,12 @@ import { MockNotFoundError } from "@/lib/agent/mock/runtime";
 import { isTerminal, turnStatusFor } from "@/lib/agent/view";
 import { ensureWatcher } from "@/lib/agent/watcher";
 import { getTurnByResponseId, saveTurnSnapshot, setTurnStatus } from "@/lib/db/repository";
-import { agentErrorResponse, jsonError } from "@/lib/http";
+import { agentErrorResponse, crossSiteError, jsonError } from "@/lib/http";
 
 /** Stops a running response on the agent side, not just the local stream. */
-export async function POST(_request: Request, ctx: RouteContext<"/api/responses/[id]/cancel">) {
+export async function POST(request: Request, ctx: RouteContext<"/api/responses/[id]/cancel">) {
+  const refused = crossSiteError(request);
+  if (refused) return refused;
   const { id } = await ctx.params;
   const turn = getTurnByResponseId(id);
   if (!turn) return jsonError("Run not found.", 404);

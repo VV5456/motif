@@ -22,7 +22,7 @@ export type ScenarioName =
   | "unclear-follow-up"
   | "fail";
 
-const VIDEO_WORDS = /\b(videos?|animate[ds]?|animation)\b/i;
+const VIDEO_WORDS = /\b(videos?|animat(?:e[ds]?|ing|ions?))\b/i;
 const VAGUE_WORDS =
   /\b(something|anything|some ideas?|not sure|surprise me|for my (event|brand|business|shop|store|bakery|cafe|page|company)|my \w+'s (instagram|feed|page))\b/i;
 

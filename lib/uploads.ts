@@ -3,8 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { getGateway } from "./agent/gateway";
 import type { AttachmentDTO } from "./api-types";
-import { dataDir } from "./db";
+import { dataDir, db } from "./db";
 import { attachmentDTO, createAttachment, getAttachment } from "./db/repository";
+import { agentErrorMessage } from "./http";
 
 export class UploadError extends Error {
   constructor(
@@ -27,6 +28,7 @@ export async function saveFileUpload(file: File): Promise<AttachmentDTO> {
   const id = `att_${crypto.randomUUID().replace(/-/g, "")}`;
   const ext = path.extname(file.name).replace(/[^.a-zA-Z0-9]/g, "").slice(0, 6);
   const relative = path.join("uploads", id + ext);
+  db(); // Makes the data folders if this is the first thing the app does.
   await fs.writeFile(path.join(dataDir(), relative), Buffer.from(await file.arrayBuffer()));
 
   let publicUrl: string | null = null;
@@ -34,7 +36,11 @@ export async function saveFileUpload(file: File): Promise<AttachmentDTO> {
     publicUrl = await getGateway().uploadPublic(file);
   } catch (err) {
     console.warn("[uploads] fal storage upload failed:", err);
-    throw new UploadError("Couldn't upload that file to fal. Check your connection and try again.", 502);
+    const { message, status, code } = agentErrorMessage(err);
+    throw new UploadError(
+      code === "transport" ? "Couldn't upload that file to fal. Check your connection and try again." : message,
+      status,
+    );
   }
 
   createAttachment({

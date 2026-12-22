@@ -1,9 +1,11 @@
 import { z } from "zod";
-import { jsonError } from "@/lib/http";
+import { crossSiteError, jsonError } from "@/lib/http";
 import { UploadError, saveFileUpload, saveUrlUpload } from "@/lib/uploads";
 
 /** Multipart `file`, or JSON `{ url }`. Returns `{ attachmentId, kind, previewUrl }`. */
 export async function POST(request: Request) {
+  const refused = crossSiteError(request);
+  if (refused) return refused;
   try {
     const type = request.headers.get("content-type") ?? "";
     const dto = type.includes("multipart/form-data")
