@@ -25,13 +25,14 @@ const Body = z.object({
   attachmentIds: z.array(z.string()).max(8).default([]),
   artifactRefs: z.array(z.string()).max(4).default([]),
   refMode: z.enum(["edit", "reference"]).default("edit"),
+  again: z.boolean().default(false),
 });
 
 /** Starts an agent response for a conversation and returns its id and first snapshot. */
 export async function POST(request: Request) {
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("Invalid request.", 400);
-  const { text, attachmentIds, artifactRefs, refMode } = parsed.data;
+  const { text, attachmentIds, artifactRefs, refMode, again } = parsed.data;
   if (!text.trim() && attachmentIds.length === 0 && artifactRefs.length === 0) {
     return jsonError("Describe what you want to make.", 400);
   }
@@ -103,6 +104,7 @@ export async function POST(request: Request) {
       idempotencyKey,
       hasEarlierImages: !!existing && hasImages(existing.id),
       refMode: refs.length > 0 ? refMode : null,
+      again,
     });
     setTurnStarted(turnId, snapshot.id, snapshot);
     setFalConversationId(conversationId, snapshot.fal.conversation_id);

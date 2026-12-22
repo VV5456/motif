@@ -13,7 +13,7 @@ type Variant = "primary" | "secondary" | "ghost" | "danger" | "outline";
 type Size = "sm" | "md" | "icon";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-accent text-accent-foreground hover:brightness-110 shadow-sm",
+  primary: "bg-foreground text-background hover:bg-foreground/85",
   secondary: "bg-surface-2 text-foreground hover:bg-border/70",
   outline: "border border-border bg-transparent text-foreground hover:bg-surface-2",
   ghost: "bg-transparent text-muted-foreground hover:text-foreground hover:bg-surface-2",
@@ -55,6 +55,18 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     </button>
   );
 });
+
+/** The Motif mark: four tiles of a repeating pattern. */
+export function Mark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden className={cn("text-accent", className)}>
+      <path d="M.5 7.5a7 7 0 0 1 7-7v7z" />
+      <circle cx="12" cy="4" r="3.5" />
+      <path d="M.5 8.5h7v7h-7z" />
+      <path d="M15.5 8.5a7 7 0 0 1-7 7v-7z" />
+    </svg>
+  );
+}
 
 export function formatUsd(value: number): string {
   if (value === 0) return "$0.00";

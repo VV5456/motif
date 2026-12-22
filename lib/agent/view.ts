@@ -115,6 +115,20 @@ export function generationRequestIds(response: AgentResponse): string[] {
   return [...ids];
 }
 
+const MODEL_NAMES: Record<string, string> = {
+  "fal-ai/flux/schnell": "FLUX schnell",
+  "fal-ai/flux/dev": "FLUX dev",
+  "google/nano-banana-2.1": "Nano Banana 2.1",
+  "openai/gpt-image-2": "GPT Image 2",
+};
+
+/** A readable name for the model behind a result. Unknown ids lose only their owner prefix. */
+export function modelName(artifact: AgentArtifact): string | null {
+  const id = artifact.metadata?.model;
+  if (typeof id !== "string") return null;
+  return MODEL_NAMES[id.replace(/\/edit$/, "")] ?? id.replace(/^[\w.-]+\/(?=.)/, "");
+}
+
 /** Time the agent spent on its tools. Tools that ran side by side count once. */
 export function workedMs(activities: AgentActivity[]): number {
   const spans = activities

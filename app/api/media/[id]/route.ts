@@ -2,14 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { dataDir } from "@/lib/db";
-import { getArtifactByFalId, getAttachment } from "@/lib/db/repository";
+import { getArtifactByFalId, getAttachment, getConversation, type ArtifactRow } from "@/lib/db/repository";
 import { jsonError } from "@/lib/http";
 
 /**
  * Serves an archived artifact (by fal artifact id) or an uploaded attachment (by id).
  * Files are looked up in the database, never by a path from the request. If the local copy
  * isn't ready yet, it redirects to the remote URL; if neither exists, 404 (the UI shows
- * a "no longer available" placeholder).
+ * a "no longer available" placeholder). With ?download=1 an artifact is saved as a named file.
  */
 export async function GET(request: Request, ctx: RouteContext<"/api/media/[id]">) {
   const { id } = await ctx.params;
@@ -18,22 +18,40 @@ export async function GET(request: Request, ctx: RouteContext<"/api/media/[id]">
   const localPath = artifact?.local_path ?? attachment?.local_path ?? null;
   const mime = artifact?.mime_type ?? attachment?.mime_type ?? "application/octet-stream";
 
+  const save = artifact && new URL(request.url).searchParams.has("download");
+  const saveAs: Record<string, string> = save ? { "Content-Disposition": `attachment; filename="${fileName(artifact, mime)}"` } : {};
+
   if (localPath) {
     const full = path.join(/*turbopackIgnore: true*/ dataDir(), localPath);
-    if (fs.existsSync(/*turbopackIgnore: true*/ full)) return serveFile(request, full, mime);
+    if (fs.existsSync(/*turbopackIgnore: true*/ full)) return serveFile(request, full, mime, saveAs);
   }
   const remote = artifact?.remote_url ?? attachment?.public_url;
+  if (remote && save) {
+    // A browser ignores "download" after a redirect to another site and would leave the app.
+    const res = await fetch(new URL(remote, request.url)).catch(() => null);
+    if (!res?.ok) return jsonError("Couldn't download this file. Try again in a moment.", 502);
+    return new Response(res.body, { headers: { "Content-Type": mime, ...saveAs } });
+  }
   if (remote) return Response.redirect(new URL(remote, request.url), 302);
   return jsonError("This file is no longer available.", 404);
 }
 
+/** Named after the chat, such as "a-red-bicycle-4d1g.png". */
+function fileName(artifact: ArtifactRow, mime: string): string {
+  const title = getConversation(artifact.conversation_id)?.title ?? "";
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4" }[mime];
+  return `${slug || "motif"}-${artifact.fal_artifact_id.slice(-4)}${ext ? `.${ext}` : ""}`;
+}
+
 /** Streams a file, honouring Range so videos can seek. */
-function serveFile(request: Request, file: string, mime: string) {
+function serveFile(request: Request, file: string, mime: string, extra: Record<string, string>) {
   const size = fs.statSync(file).size;
   const headers = {
     "Content-Type": mime,
     "Accept-Ranges": "bytes",
     "Cache-Control": "private, max-age=31536000, immutable",
+    ...extra,
   };
   const range = request.headers.get("range")?.match(/bytes=(\d*)-(\d*)/);
   if (range) {

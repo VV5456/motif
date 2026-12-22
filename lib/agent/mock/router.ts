@@ -24,7 +24,7 @@ export type ScenarioName =
 
 const VIDEO_WORDS = /\b(videos?|animate[ds]?|animation)\b/i;
 const VAGUE_WORDS =
-  /\b(something|anything|some ideas?|not sure|surprise me|for my (brand|business|shop|store|bakery|cafe|page|company)|my \w+'s (instagram|feed|page))\b/i;
+  /\b(something|anything|some ideas?|not sure|surprise me|for my (event|brand|business|shop|store|bakery|cafe|page|company)|my \w+'s (instagram|feed|page))\b/i;
 
 const SERIES_WORDS = /\b(then|after that|step by step|campaign|series)\b/i;
 /** "make the cup red" or "remove the plate", but not "make a blue car". */
@@ -66,10 +66,10 @@ export function routeScenario(
   if (opts.hasEarlierImages && (CHANGE_WORDS.test(text) || POINTS_BACK.test(text))) {
     return { name: "edit", scenario: editScenario({ earlier: true }) };
   }
-  if (SERIES_WORDS.test(text)) return { name: "series", scenario: seriesScenario(text) };
-  if (VAGUE_WORDS.test(text)) return { name: "clarify", scenario: clarifyScenario() };
-  if (opts.hasEarlierImages && text.split(/\s+/).length <= 2) {
+  if (SERIES_WORDS.test(text)) return { name: "series", scenario: seriesScenario() };
+  if (VAGUE_WORDS.test(text) && !opts.again) return { name: "clarify", scenario: clarifyScenario() };
+  if (opts.hasEarlierImages && !opts.again && text.split(/\s+/).length <= 2) {
     return { name: "unclear-follow-up", scenario: unclearFollowUpScenario(text) };
   }
-  return { name: "image", scenario: imageScenario(text) };
+  return { name: "image", scenario: imageScenario(text, opts.again) };
 }

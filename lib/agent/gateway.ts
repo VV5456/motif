@@ -45,6 +45,8 @@ export interface TurnContext {
   hasEarlierImages: boolean;
   /** Set when the user picked earlier results for this message. */
   refMode: RefMode | null;
+  /** The user asked for another version of a message they already sent. */
+  again: boolean;
 }
 
 export interface GenerationCosts {

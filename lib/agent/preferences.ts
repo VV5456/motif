@@ -22,6 +22,8 @@ const PICKED: Record<RefMode, string> = {
   reference:
     "The attached earlier images are references for the subject and style. Please make a new image guided by them.",
 };
+const AGAIN =
+  "I sent this message before and would like to see another version. If it changed an image, please start from the same one as last time, not from the result. My earlier answers still apply, so there's no need to ask again.";
 const SEVERAL =
   "If I asked for several connected pieces, start with a short numbered plan, then make them in order, using the earlier ones as references so they match.";
 const REPLY = [
@@ -34,7 +36,8 @@ const REPLY = [
 export function noteFor(context: TurnContext): string {
   const parts = [MODELS, ASK];
   if (context.refMode) parts.push(PICKED[context.refMode]);
-  else if (context.hasEarlierImages) parts.push(FOLLOW_UP);
+  if (context.again) parts.push(AGAIN);
+  else if (!context.refMode && context.hasEarlierImages) parts.push(FOLLOW_UP);
   parts.push(SEVERAL, REPLY);
   return parts.join(" ");
 }

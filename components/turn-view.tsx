@@ -1,16 +1,16 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- previews come from our own API */
-import { AlertTriangle, Ban, ImageIcon, Link2, RotateCcw, Sparkles, WifiOff } from "lucide-react";
+import { AlertTriangle, Ban, ImageIcon, Link2, RefreshCw, RotateCcw, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useResponseStream } from "@/hooks/use-response-stream";
 import type { AgentAnswer, AgentResponseView, TurnStatus } from "@/lib/agent/types";
-import { generationRequestIds, isTerminal, responseCostUsd, responseError, turnStatusFor } from "@/lib/agent/view";
+import { artifactMedia, generationRequestIds, isTerminal, modelName, responseCostUsd, responseError, turnStatusFor } from "@/lib/agent/view";
 import type { TurnDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
-import { AgentOutput, type AnswerState } from "./agent-output";
+import { AgentOutput, StatusLine, type AnswerState } from "./agent-output";
 import type { ResultActions } from "./cards/media-card";
-import { Button, formatUsd } from "./ui";
+import { Button, Mark, formatUsd } from "./ui";
 
 interface Ended {
   status: TurnStatus;
@@ -34,6 +34,7 @@ export function TurnView({
   refresh,
   onStatus,
   onRetry,
+  onRegenerate,
 }: {
   turn: TurnDTO;
   demo: boolean;
@@ -43,6 +44,7 @@ export function TurnView({
   refresh: number;
   onStatus: (turnId: string, status: TurnStatus, responseId: string | null) => void;
   onRetry: (turn: TurnDTO) => void;
+  onRegenerate: (turn: TurnDTO) => void;
 }) {
   const [ended, setEnded] = useState(() => endedEarly(turn.status, turn.errorMessage, turn.snapshot));
   const [settledCost, setSettledCost] = useState(turn.costUsd);
@@ -102,17 +104,15 @@ export function TurnView({
     !demo && finished && cost === null && !!snapshot && generationRequestIds(snapshot).length > 0,
     setSettledCost,
   );
+  const results = (snapshot?.artifacts ?? []).filter((a) => artifactMedia(a));
+  const models = [...new Set(results.map(modelName).filter((m) => m !== null))];
   const errorMessage = ended?.error ?? (snapshot && responseError(snapshot)) ?? turn.errorMessage;
 
   return (
     <div className="space-y-4">
       <UserBubble turn={turn} />
 
-      <div className="flex gap-3">
-        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-          <Sparkles className="h-4 w-4" />
-        </div>
-        <div className="min-w-0 flex-1 space-y-3">
+      <AgentRow>
           {snapshot ? (
             <AgentOutput
               snapshot={snapshot}
@@ -123,10 +123,9 @@ export function TurnView({
               originals={originals}
               busy={busy}
               live={!ended}
+              since={state === "lost" ? null : turn.createdAt}
             />
           ) : null}
-
-          {status === "running" && state !== "lost" ? <Elapsed since={turn.createdAt} /> : null}
 
           {state === "reconnecting" ? (
             <Notice icon={<WifiOff className="h-4 w-4" />}>Connection dropped. Reconnecting…</Notice>
@@ -141,7 +140,7 @@ export function TurnView({
           ) : null}
 
           {status === "failed" ? (
-            <div className="rounded-xl border border-danger/40 bg-danger-soft/50 p-3">
+            <div className="rounded-xl border border-danger/30 bg-danger-soft/50 p-3">
               <div className="flex items-start gap-2 text-sm">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
                 <p>{errorMessage ?? "Something went wrong while making this."}</p>
@@ -174,33 +173,31 @@ export function TurnView({
             </div>
           ) : null}
 
-          {costPending ? <p className="text-xs text-muted-foreground">Checking the cost…</p> : null}
-          {finished && cost !== null && (demo || cost > 0) ? (
-            <p className="text-xs text-muted-foreground">
-              Cost {formatUsd(cost)}
-              {demo ? " · sample result, no credits used" : null}
-            </p>
+          {finished ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              {status === "completed" && results.length > 0 ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  title="Make another version of this"
+                  onClick={() => onRegenerate(turn)}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" /> Regenerate
+                </Button>
+              ) : null}
+              {models.length > 0 ? <span>{models.join(", ")}</span> : null}
+              {costPending ? <span>Checking the cost…</span> : null}
+              {cost !== null && (demo || cost > 0) ? (
+                <span>
+                  Cost {formatUsd(cost)}
+                  {demo ? " (demo, no credits used)" : null}
+                </span>
+              ) : null}
+            </div>
           ) : null}
-        </div>
-      </div>
+      </AgentRow>
     </div>
-  );
-}
-
-/** Time since the request was sent, so a slow run never looks stuck. */
-function Elapsed({ since }: { since: number }) {
-  const [now, setNow] = useState(since);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const s = Math.max(0, Math.round((now - since) / 1000));
-  if (s < 2) return null;
-  return (
-    <p className="text-xs tabular-nums text-muted-foreground">
-      {s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}
-      {s >= 45 ? " · taking longer than usual. You can wait or press Stop." : null}
-    </p>
   );
 }
 
@@ -227,7 +224,30 @@ function useLateCost(responseId: string | null, missing: boolean, onCost: (usd: 
   return missing && checking;
 }
 
-function UserBubble({ turn }: { turn: TurnDTO }) {
+/** A message on its way to the agent, shown at once so sending never feels stuck. */
+export function SendingTurn({ turn }: { turn: SentMessage & { since: number } }) {
+  return (
+    <div className="space-y-4">
+      <UserBubble turn={turn} />
+      <AgentRow>
+        <StatusLine label="Sending…" since={turn.since} />
+      </AgentRow>
+    </div>
+  );
+}
+
+function AgentRow({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex gap-3">
+      <Mark className="mt-1 hidden h-5 w-5 shrink-0 sm:block" />
+      <div className="@container min-w-0 flex-1 space-y-3">{children}</div>
+    </div>
+  );
+}
+
+type SentMessage = Pick<TurnDTO, "text" | "attachments" | "artifactRefs" | "refMode">;
+
+function UserBubble({ turn }: { turn: SentMessage }) {
   const hasMedia = turn.attachments.length > 0 || turn.artifactRefs.length > 0;
   return (
     <div className="flex flex-col items-end gap-2">
@@ -260,7 +280,7 @@ function UserBubble({ turn }: { turn: TurnDTO }) {
         </div>
       ) : null}
       {turn.text ? (
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-[15px] text-accent-foreground">
+        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-surface-2 px-4 py-2.5 text-[15px] break-words">
           {turn.text}
         </div>
       ) : null}

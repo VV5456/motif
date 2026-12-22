@@ -4,9 +4,23 @@ import { Ban, Check, CircleAlert, Loader2 } from "lucide-react";
 import type { AgentOperation } from "@/lib/agent/types";
 import { cn } from "../ui";
 
+/** The demo names steps while they run; finished ones read as done. */
+const DONE: Record<string, string> = {
+  Generating: "Generated",
+  Editing: "Edited",
+  Making: "Made",
+  Understanding: "Understood",
+  Looking: "Looked",
+  Finding: "Found",
+  Studying: "Studied",
+  Breaking: "Broke",
+};
+
 /** fal names a generation step after its model ("fal-ai/flux/schnell"); say what it's doing instead. */
 function stepLabel(op: AgentOperation): string {
-  if (!/^[\w.-]+(\/[\w.-]+)+$/.test(op.name)) return op.name;
+  if (!/^[\w.-]+(\/[\w.-]+)+$/.test(op.name)) {
+    return op.status === "completed" ? op.name.replace(/^\w+/, (verb) => DONE[verb] ?? verb) : op.name;
+  }
   const edit = /edit|kontext/.test(op.name);
   if (op.status === "completed") return edit ? "Edited your image" : "Created your image";
   return edit ? "Editing your image" : "Creating your image";
@@ -21,7 +35,7 @@ export function StepRow({ op }: { op: AgentOperation }) {
     p?.message ?? (p?.total ? `${p.completed} of ${p.total}` : p ? `${p.completed} done` : null);
 
   return (
-    <div className="flex items-start gap-3 py-1.5">
+    <div className="flex items-start gap-2.5 py-1">
       <StatusIcon status={op.status} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-3">

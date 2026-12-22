@@ -1,6 +1,6 @@
 "use client";
 
-import { Menu, X } from "lucide-react";
+import { ArrowDown, ImagePlus, Menu, SquarePen, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentArtifact, AgentMode, RefMode, TurnStatus } from "@/lib/agent/types";
@@ -17,14 +17,16 @@ import { DemoBadge, ThemeToggle } from "./chrome";
 import { Composer, emptyDraft, type ComposerHandle, type Draft } from "./composer";
 import { EmptyState, type Example } from "./empty-state";
 import { Sidebar } from "./sidebar";
-import { TurnView } from "./turn-view";
-import { Button, cn } from "./ui";
+import { SendingTurn, TurnView } from "./turn-view";
+import { Button, Mark, cn } from "./ui";
 
 interface Payload {
   text: string;
   attachments: AttachmentDTO[];
   refs: ArtifactRefDTO[];
   refMode: RefMode;
+  /** Another version of a message already sent. */
+  again?: boolean;
 }
 
 /** The API takes at most this many earlier results per message. */
@@ -42,16 +44,18 @@ export function ChatApp() {
 
   const [mode, setMode] = useState<AgentMode | null>(null);
   const [conversations, setConversations] = useState<ConversationSummaryDTO[]>([]);
-  const [listLoading, setListLoading] = useState(true);
+  const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
   const [conv, setConv] = useState<{ id: string; title: string; mode: AgentMode | null } | null>(null);
   const [turns, setTurns] = useState<TurnDTO[]>([]);
-  const [convState, setConvState] = useState<"idle" | "loading" | "missing">("idle");
+  const [convState, setConvState] = useState<"idle" | "loading" | "missing" | "error">("idle");
   // undefined = first render, so the initial URL is always loaded.
   const [prevRoute, setPrevRoute] = useState<string | null | undefined>(undefined);
 
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<{ message: string; payload: Payload } | null>(null);
+  const [sendError, setSendError] = useState<{ message: string; retry?: Payload } | null>(null);
+  // The message being sent, shown right away.
+  const [outgoing, setOutgoing] = useState<(Payload & { since: number }) | null>(null);
   const [active, setActive] = useState<{ turnId: string; responseId: string | null; status: TurnStatus } | null>(null);
   const [stopping, setStopping] = useState(false);
   const [stops, setStops] = useState<Record<string, number>>({});
@@ -61,13 +65,15 @@ export function ChatApp() {
   const refreshList = useCallback(() => {
     api
       .conversations()
-      .then(setConversations)
-      .catch(() => {})
-      .finally(() => setListLoading(false));
+      .then((list) => {
+        setConversations(list);
+        setListState("ready");
+      })
+      .catch(() => setListState("error"));
   }, []);
 
   useEffect(() => {
-    api.config().then((c) => setMode(c.mode)).catch(() => setMode("mock"));
+    api.config().then((c) => setMode(c.mode)).catch(() => {});
     refreshList();
   }, [refreshList]);
 
@@ -79,6 +85,7 @@ export function ChatApp() {
       setActive(null);
       setStopping(false);
       setSendError(null);
+      setOutgoing(null);
       setDrawer(false);
       // Picked results belong to the chat we're leaving.
       setDraft((d) => (d.refs.length ? { ...d, refs: [] } : d));
@@ -98,13 +105,19 @@ export function ChatApp() {
         setTurns(dto.turns);
         setConvState("idle");
       })
-      .catch(() => {
-        if (!cancelled) setConvState("missing");
+      .catch((err) => {
+        if (!cancelled) setConvState(err instanceof ApiError && err.status === 404 ? "missing" : "error");
       });
     return () => {
       cancelled = true;
     };
   }, [routeId, convState]);
+
+  // Which chat is on screen, so a slow send can't add its message to another one.
+  const routeRef = useRef(routeId);
+  useEffect(() => {
+    routeRef.current = routeId;
+  }, [routeId]);
 
   const running = active?.status === "running" || active?.status === "waiting";
 
@@ -123,13 +136,19 @@ export function ChatApp() {
     [refreshList],
   );
 
-  const send = async (payload: Payload, fromDraft: boolean) => {
+  const send = async (payload: Payload, sentDraft?: Draft) => {
+    const from = routeRef.current;
+    const stillHere = () => routeRef.current === from;
     setSending(true);
     setSendError(null);
+    setOutgoing({ ...payload, since: Date.now() });
+    if (sentDraft) setDraft(emptyDraft);
     const addTurn = (
       saved: { conversationId: string; turnId: string },
       rest: Pick<TurnDTO, "status" | "responseId" | "snapshot" | "errorMessage">,
     ) => {
+      refreshList();
+      if (!stillHere()) return;
       if (!conv) {
         // First message of a new chat: adopt the id and update the URL without remounting.
         setConv({ id: saved.conversationId, title: payload.text || "Image edit", mode });
@@ -148,8 +167,6 @@ export function ChatApp() {
           ...rest,
         },
       ]);
-      if (fromDraft) setDraft(emptyDraft);
-      refreshList();
     };
     try {
       const res = await api.chat({
@@ -158,27 +175,35 @@ export function ChatApp() {
         attachmentIds: payload.attachments.map((a) => a.id),
         artifactRefs: payload.refs.map((r) => r.falArtifactId),
         refMode: payload.refMode,
+        again: payload.again,
       });
+      const here = stillHere();
       addTurn(res, { status: "running", responseId: res.responseId, snapshot: res.snapshot, errorMessage: null });
-      setActive({ turnId: res.turnId, responseId: res.responseId, status: "running" });
+      if (here) setActive({ turnId: res.turnId, responseId: res.responseId, status: "running" });
     } catch (err) {
       // The agent refused it, but the message is saved: show it in the thread with Retry.
       if (err instanceof ApiError && err.saved) {
         addTurn(err.saved, { status: "failed", responseId: null, snapshot: null, errorMessage: err.message });
         return;
       }
-      setSendError({
-        message: err instanceof ApiError ? err.message : "Couldn't reach the agent. Retry?",
-        payload,
-      });
+      const message = err instanceof ApiError ? err.message : "Couldn't reach the agent.";
+      if (!sentDraft) {
+        if (stillHere()) setSendError({ message, retry: payload });
+        return;
+      }
+      // Put the message back in the box, unless something new was typed meanwhile.
+      const back = stillHere() ? sentDraft : { ...sentDraft, refs: [] };
+      setDraft((d) => (d.text || d.attachments.length || d.refs.length ? d : back));
+      setSendError({ message });
     } finally {
       setSending(false);
+      if (stillHere()) setOutgoing(null);
     }
   };
 
   const sendDraft = () => {
     const ready = draft.attachments.filter((a) => a.status === "ready" && a.dto).map((a) => a.dto!);
-    void send({ text: draft.text.trim(), attachments: ready, refs: draft.refs, refMode: draft.refMode }, true);
+    void send({ text: draft.text.trim(), attachments: ready, refs: draft.refs, refMode: draft.refMode }, draft);
   };
 
   const stop = async () => {
@@ -191,15 +216,18 @@ export function ChatApp() {
       setStops((s) => ({ ...s, [turnId]: (s[turnId] ?? 0) + 1 }));
     } catch (err) {
       setStopping(false);
-      setSendError({ message: err instanceof ApiError ? err.message : "Couldn't stop it. Try again.", payload: { text: "", attachments: [], refs: [], refMode: "edit" } });
+      setSendError({ message: err instanceof ApiError ? err.message : "Couldn't stop it. Try again." });
     }
   };
 
-  const retry = (turn: TurnDTO) =>
-    void send(
-      { text: turn.text, attachments: turn.attachments, refs: turn.artifactRefs, refMode: turn.refMode },
-      false,
-    );
+  const resend = (turn: TurnDTO, again: boolean) =>
+    void send({
+      text: turn.text,
+      attachments: turn.attachments,
+      refs: turn.artifactRefs,
+      refMode: turn.refMode,
+      again,
+    });
 
   const refFor = (artifact: AgentArtifact): ArtifactRefDTO => ({
     falArtifactId: artifact.id,
@@ -223,22 +251,31 @@ export function ChatApp() {
   };
 
   const runExample = async (example: Example) => {
-    if (!example.attachSample) {
-      void send({ text: example.prompt, attachments: [], refs: [], refMode: "edit" }, false);
+    const payload: Payload = { text: example.prompt, attachments: [], refs: [], refMode: "edit" };
+    if (!example.attach) {
+      void send(payload);
       return;
     }
+    const from = routeRef.current;
     setSending(true);
+    setOutgoing({
+      ...payload,
+      attachments: [{ id: "sample", kind: "image", previewUrl: example.attach, mimeType: "image/jpeg", name: null }],
+      since: Date.now(),
+    });
     try {
-      const blob = await (await fetch("/mock/sample-input.jpg")).blob();
+      const blob = await (await fetch(example.attach)).blob();
       const file = new File([blob], "sample-photo.jpg", { type: "image/jpeg" });
       const dto = await api.uploadFile(file);
-      await send({ text: example.prompt, attachments: [dto], refs: [], refMode: "edit" }, false);
+      if (routeRef.current !== from) {
+        setSending(false);
+        return;
+      }
+      await send({ ...payload, attachments: [dto] });
     } catch (err) {
       setSending(false);
-      setSendError({
-        message: err instanceof ApiError ? err.message : "Couldn't load the sample photo.",
-        payload: { text: example.prompt, attachments: [], refs: [], refMode: "edit" },
-      });
+      setOutgoing(null);
+      setSendError({ message: err instanceof ApiError ? err.message : "Couldn't load the sample photo. Try again." });
     }
   };
 
@@ -246,6 +283,8 @@ export function ChatApp() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
+  const [scrolledUp, setScrolledUp] = useState(false);
+  const showEmpty = !routeId && turns.length === 0 && !outgoing;
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const content = contentRef.current;
@@ -255,19 +294,29 @@ export function ChatApp() {
     });
     observer.observe(content);
     return () => observer.disconnect();
-  }, [conv?.id, convState]);
+  }, [conv?.id, convState, showEmpty]);
   useEffect(() => {
     const el = scrollRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
       atBottom.current = true;
     }
-  }, [turns.length, conv?.id]);
+  }, [turns.length, conv?.id, outgoing]);
+
+  // ---- drop photos anywhere; a miss would otherwise open the file and leave the app ----
+  const [dropping, setDropping] = useState(false);
+  const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
+
+  const newChat = () => {
+    setDrawer(false);
+    setDraft(emptyDraft);
+    router.push("/");
+    composerRef.current?.focus();
+  };
 
   // A chat belongs to the engine that made it; the other one can show it but not continue it.
   const otherMode = !!(conv?.mode && mode && conv.mode !== mode);
   const busy = running || sending || otherMode;
-  const showEmpty = !routeId && turns.length === 0;
   const editing = draft.refs.length > 0;
 
   const composer = otherMode ? (
@@ -277,17 +326,17 @@ export function ChatApp() {
           ? "This chat was made in demo mode. Start a new chat to use the real agent."
           : "This chat was made with the real agent. Start a new chat to use demo mode."}
       </span>
-      <Button variant="primary" size="sm" onClick={() => router.push("/")}>
+      <Button variant="primary" size="sm" onClick={newChat}>
         New chat
       </Button>
     </div>
   ) : (
     <>
       {sendError ? (
-        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-danger/40 bg-danger-soft/50 px-3 py-2 text-sm">
+        <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-danger/30 bg-danger-soft/50 px-3 py-2 text-sm">
           <span className="flex-1">{sendError.message}</span>
-          {sendError.payload.text || sendError.payload.attachments.length || sendError.payload.refs.length ? (
-            <Button size="sm" variant="outline" onClick={() => send(sendError.payload, false)} disabled={busy}>
+          {sendError.retry ? (
+            <Button size="sm" variant="outline" onClick={() => send(sendError.retry!)} disabled={busy}>
               Retry
             </Button>
           ) : null}
@@ -314,27 +363,53 @@ export function ChatApp() {
             : running
               ? active?.status === "waiting"
                 ? "Answer the card above to continue…"
-                : "The agent is working… press Stop to cancel"
-              : undefined
+                : "You can write your next message"
+              : turns.length > 0
+                ? "Ask for a change or a new image"
+                : undefined
         }
       />
     </>
   );
 
   return (
-    <div className="flex h-full">
+    <div
+      className="flex h-dvh"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setDrawer(false);
+      }}
+      onDragOver={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        setDropping(!otherMode);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        setDropping(false);
+        composerRef.current?.addFiles(Array.from(e.dataTransfer.files));
+      }}
+    >
+      {dropping ? (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/85">
+          <p className="flex items-center gap-3 rounded-2xl border border-border bg-surface px-6 py-4 font-medium">
+            <ImagePlus className="h-5 w-5 text-accent" /> Drop your photo to use it
+          </p>
+        </div>
+      ) : null}
       {/* Sidebar: fixed column on desktop, drawer on small screens */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-40 w-72 border-r border-border bg-background transition-transform md:static md:translate-x-0",
-          drawer ? "translate-x-0" : "-translate-x-full",
+          "fixed inset-y-0 left-0 z-40 w-72 border-r border-border bg-background transition-[translate,visibility] duration-200 md:visible md:static md:translate-x-0",
+          drawer ? "visible translate-x-0" : "invisible -translate-x-full",
         )}
       >
         <div className="flex h-14 items-center justify-between px-4">
-          <button className="flex items-center gap-2 font-semibold cursor-pointer" onClick={() => router.push("/")}>
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-sm text-accent-foreground">
-              M
-            </span>
+          <button className="flex cursor-pointer items-center gap-2.5 text-lg font-semibold tracking-tight" onClick={newChat}>
+            <Mark className="h-5 w-5" />
             Motif
           </button>
           <Button size="icon" variant="ghost" className="md:hidden" aria-label="Close menu" onClick={() => setDrawer(false)}>
@@ -345,16 +420,21 @@ export function ChatApp() {
           <Sidebar
             conversations={conversations}
             activeId={conv?.id ?? null}
-            loading={listLoading}
-            onSelect={(id) => router.push(`/c/${id}`)}
-            onNew={() => {
-              setDraft(emptyDraft);
-              router.push("/");
+            state={listState}
+            onReload={refreshList}
+            onSelect={(id) => {
+              setDrawer(false);
+              router.push(`/c/${id}`);
             }}
+            onNew={newChat}
             onRename={async (id, title) => {
-              await api.rename(id, title).catch(() => {});
-              if (conv?.id === id) setConv({ ...conv, title });
-              refreshList();
+              try {
+                await api.rename(id, title);
+                setConv((c) => (c?.id === id ? { ...c, title } : c));
+                refreshList();
+              } catch {
+                setSendError({ message: "Couldn't rename that chat. Try again." });
+              }
             }}
             onDelete={async (id) => {
               try {
@@ -364,7 +444,6 @@ export function ChatApp() {
               } catch (err) {
                 setSendError({
                   message: err instanceof ApiError ? err.message : "Couldn't delete that chat.",
-                  payload: { text: "", attachments: [], refs: [], refMode: "edit" },
                 });
               }
             }}
@@ -374,11 +453,16 @@ export function ChatApp() {
       {drawer ? <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setDrawer(false)} /> : null}
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-4">
+        <header className="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4">
           <Button size="icon" variant="ghost" className="md:hidden" aria-label="Open menu" onClick={() => setDrawer(true)}>
             <Menu className="h-4 w-4" />
           </Button>
           <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{conv?.title ?? ""}</h2>
+          {!showEmpty ? (
+            <Button size="icon" variant="ghost" className="md:hidden" aria-label="Start a new chat" onClick={newChat}>
+              <SquarePen className="h-4 w-4" />
+            </Button>
+          ) : null}
           {mode === "mock" ? <DemoBadge /> : null}
           <ThemeToggle />
         </header>
@@ -393,24 +477,33 @@ export function ChatApp() {
           <>
             <div
               ref={scrollRef}
-              className="flex-1 overflow-y-auto"
+              className="flex-1 overflow-y-auto overscroll-contain"
               onScroll={(e) => {
                 const el = e.currentTarget;
                 atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+                setScrolledUp(!atBottom.current);
               }}
             >
-              <div ref={contentRef} className="mx-auto w-full max-w-3xl space-y-8 px-4 py-6">
+              <div ref={contentRef} className="mx-auto w-full max-w-3xl space-y-10 px-4 py-6">
                 {convState === "loading" ? (
                   <div className="space-y-4">
                     <div className="shimmer ml-auto h-10 w-2/3 rounded-2xl" />
-                    <div className="shimmer h-64 w-full rounded-xl" />
+                    <div className="shimmer aspect-[4/3] w-full max-w-xl rounded-2xl" />
                   </div>
                 ) : null}
                 {convState === "missing" ? (
                   <div className="py-20 text-center">
                     <p className="text-muted-foreground">This chat doesn&apos;t exist anymore.</p>
-                    <Button variant="primary" className="mt-4" onClick={() => router.push("/")}>
+                    <Button variant="primary" className="mt-4" onClick={newChat}>
                       Start a new chat
+                    </Button>
+                  </div>
+                ) : null}
+                {convState === "error" ? (
+                  <div className="py-20 text-center">
+                    <p className="text-muted-foreground">Couldn&apos;t load this chat. Check that the app is still running.</p>
+                    <Button variant="outline" className="mt-4" onClick={() => setConvState("loading")}>
+                      Try again
                     </Button>
                   </div>
                 ) : null}
@@ -424,14 +517,39 @@ export function ChatApp() {
                         busy={busy}
                         refresh={stops[t.id] ?? 0}
                         onStatus={onStatus}
-                        onRetry={retry}
+                        onRetry={(turn) => resend(turn, false)}
+                        onRegenerate={(turn) => resend(turn, true)}
                       />
                     ))
                   : null}
+                {outgoing ? (
+                  <SendingTurn
+                    turn={{
+                      text: outgoing.text,
+                      attachments: outgoing.attachments,
+                      artifactRefs: outgoing.refs,
+                      refMode: outgoing.refMode,
+                      since: outgoing.since,
+                    }}
+                  />
+                ) : null}
               </div>
             </div>
-            {convState !== "missing" ? (
-              <div className="mx-auto w-full max-w-3xl px-4 pt-2 pb-4">{composer}</div>
+            {convState === "idle" || convState === "loading" ? (
+              <div className="relative mx-auto w-full max-w-3xl px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                {scrolledUp ? (
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    aria-label="Scroll to the latest"
+                    className="absolute -top-10 left-1/2 -translate-x-1/2 rounded-full bg-surface"
+                    onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })}
+                  >
+                    <ArrowDown className="h-4 w-4" />
+                  </Button>
+                ) : null}
+                {composer}
+              </div>
             ) : null}
           </>
         )}

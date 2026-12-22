@@ -17,6 +17,7 @@ function seconds(ms: number): string {
 export function WorkLog({ activities, live }: { activities: AgentActivity[]; live: boolean }) {
   const [open, setOpen] = useState(true);
   if (activities.length === 0) return null;
+  const worked = workedMs(activities);
   return (
     <div className="space-y-2">
       <button
@@ -28,7 +29,7 @@ export function WorkLog({ activities, live }: { activities: AgentActivity[]; liv
           focusRing,
         )}
       >
-        {live ? "Working" : `Worked for ${seconds(workedMs(activities))}`}
+        {live ? "Working" : worked > 0 ? `Worked for ${seconds(worked)}` : "Steps"}
         <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", !open && "-rotate-90")} />
       </button>
       {open ? (

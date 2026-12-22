@@ -1,6 +1,7 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import type {
   AgentActivity,
@@ -12,7 +13,7 @@ import type {
 } from "@/lib/agent/types";
 import { artifactMedia, isStopped } from "@/lib/agent/view";
 import { ApprovalCard } from "./cards/approval-card";
-import { MediaCard, OriginalThumb, type ResultActions } from "./cards/media-card";
+import { MediaCard, OriginalThumb, PendingCard, type ResultActions } from "./cards/media-card";
 import { BlockView } from "./cards/plan-steps";
 import { QuestionCard } from "./cards/question-card";
 import { StepRow } from "./cards/step-row";
@@ -20,7 +21,7 @@ import { WorkLog } from "./cards/work-log";
 
 type Group =
   | { kind: "steps"; key: string; ops: AgentOperation[] }
-  | { kind: "media"; key: string; artifacts: AgentArtifact[] }
+  | { kind: "media"; key: string; artifacts: AgentArtifact[]; pending: number }
   | { kind: "item"; key: string; item: AgentOutputItem };
 
 /**
@@ -41,21 +42,40 @@ function resultsByStep(output: AgentOutputItem[]): AgentOutputItem[] {
   return rest.flatMap((item) => [item, ...(made.get(item.id) ?? [])]);
 }
 
-/** Consecutive steps share one box and consecutive results share one grid. */
-function group(output: AgentOutputItem[]): Group[] {
+/** How many results a step still owes, so each can hold its place. */
+function owed(op: AgentOperation): number {
+  if (op.kind !== "generation" || (op.status !== "in_progress" && op.status !== "queued")) return 0;
+  return Math.max(0, (op.progress?.total ?? 1) - op.artifact_ids.length);
+}
+
+/** Consecutive steps form one list and consecutive results share one grid. */
+function group(output: AgentOutputItem[], live: boolean): Group[] {
   const groups: Group[] = [];
+  let pending: { key: string; count: number } | null = null;
+  const placePending = () => {
+    if (!pending) return;
+    const last = groups[groups.length - 1];
+    if (last?.kind === "media") last.pending += pending.count;
+    else groups.push({ kind: "media", key: pending.key, artifacts: [], pending: pending.count });
+    pending = null;
+  };
   for (const item of output) {
+    if (item.type !== "fal.artifact") placePending();
     const last = groups[groups.length - 1];
     if (item.type === "fal.operation") {
       if (last?.kind === "steps") last.ops.push(item);
       else groups.push({ kind: "steps", key: item.id, ops: [item] });
+      const count = live ? owed(item) : 0;
+      // Same key as the finished group, so the layout stays put when results arrive.
+      if (count) pending = { key: `${item.id}-results`, count };
     } else if (item.type === "fal.artifact" && artifactMedia(item)) {
       if (last?.kind === "media") last.artifacts.push(item);
-      else groups.push({ kind: "media", key: item.id, artifacts: [item] });
+      else groups.push({ kind: "media", key: `${item.produced_by ?? item.id}-results`, artifacts: [item], pending: 0 });
     } else {
       groups.push({ kind: "item", key: item.id, item });
     }
   }
+  placePending();
   return groups;
 }
 
@@ -74,6 +94,7 @@ export function AgentOutput({
   originals,
   busy,
   live = true,
+  since,
 }: {
   snapshot: AgentResponseView;
   demo: boolean;
@@ -84,6 +105,8 @@ export function AgentOutput({
   busy: boolean;
   /** False when the run can no longer change (e.g. interrupted): no spinners. */
   live?: boolean;
+  /** When the message was sent. Null hides the status, when we no longer know it. */
+  since: number | null;
 }) {
   const stopped = isStopped(snapshot);
   const running = snapshot.output.some(
@@ -95,10 +118,10 @@ export function AgentOutput({
   return (
     <div className="space-y-3">
       <WorkLog activities={snapshot.fal.activities ?? []} live={live && !stopped} />
-      {group(resultsByStep(snapshot.output)).map((g) => {
+      {group(resultsByStep(snapshot.output), live && !stopped).map((g) => {
         if (g.kind === "steps") {
           return (
-            <div key={g.key} className="rounded-xl border border-border bg-surface/60 px-3 py-1.5">
+            <div key={g.key}>
               {g.ops.map((op) => (
                 <StepRow
                   key={op.id}
@@ -109,37 +132,29 @@ export function AgentOutput({
           );
         }
         if (g.kind === "media") {
-          const showOriginal = originals.length > 0;
-          const cols = g.artifacts.length + (showOriginal ? 1 : 0);
+          const original = originals[0];
+          const cards = g.artifacts.length + g.pending;
+          const fill = cards > 1 && !original;
+          const results = [
+            ...g.artifacts.map((a) => (
+              <MediaCard key={a.id} artifact={a} actions={actions} disabled={busy} sample={demo} fill={fill} />
+            )),
+            ...Array.from({ length: g.pending }, (_, i) => <PendingCard key={`pending-${i}`} fill={fill} />),
+          ];
+          if (!original) {
+            return (
+              <div key={g.key} className={fill ? "grid items-start gap-3 @xl:grid-cols-2" : undefined}>
+                {results}
+              </div>
+            );
+          }
           return (
-            <div
-              key={g.key}
-              className={
-                cols > 1
-                  ? showOriginal
-                    ? "grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3"
-                    : "grid gap-3 sm:grid-cols-2"
-                  : "max-w-xl"
-              }
-            >
-              {showOriginal ? (
-                <div className="space-y-3">
-                  {originals.slice(0, 1).map((o) => (
-                    <OriginalThumb key={o.src} src={o.src} kind={o.kind} />
-                  ))}
-                </div>
-              ) : null}
-              {showOriginal ? (
-                <div className="space-y-3">
-                  {g.artifacts.map((a) => (
-                    <MediaCard key={a.id} artifact={a} actions={actions} disabled={busy} />
-                  ))}
-                </div>
-              ) : (
-                g.artifacts.map((a) => (
-                  <MediaCard key={a.id} artifact={a} actions={actions} disabled={busy} />
-                ))
-              )}
+            <div key={g.key} className="flex items-start gap-3">
+              {/* Without room for both, the message above already shows the original. */}
+              <div className="hidden w-40 shrink-0 @lg:block">
+                <OriginalThumb src={original.src} kind={original.kind} />
+              </div>
+              <div className="min-w-0 flex-1 space-y-3">{results}</div>
             </div>
           );
         }
@@ -190,7 +205,7 @@ export function AgentOutput({
         return null;
       })}
       {live && !stopped ? <ImageCount output={snapshot.output} /> : null}
-      {live && !stopped && !running ? <WorkingLine snapshot={snapshot} /> : null}
+      {live && !stopped && since !== null ? <StatusLine label={running ? null : workingLabel(snapshot)} since={since} /> : null}
     </div>
   );
 }
@@ -221,19 +236,32 @@ function ImageCount({ output }: { output: AgentOutputItem[] }) {
   );
 }
 
-/** Never a silent spinner: always a plain label for what's happening. */
-function WorkingLine({ snapshot }: { snapshot: AgentResponseView }) {
-  const activity = snapshot.fal.activities?.findLast((a) => a.status === "running");
-  const label =
-    snapshot.fal.phase === "cancelling"
-      ? "Stopping…"
-      : snapshot.fal.phase === "queued" || snapshot.status === "queued"
-        ? "Starting…"
-        : activityLabel(activity);
+function workingLabel(snapshot: AgentResponseView): string {
+  if (snapshot.fal.phase === "cancelling") return "Stopping…";
+  if (snapshot.fal.phase === "queued" || snapshot.status === "queued") return "Starting…";
+  return activityLabel(snapshot.fal.activities?.findLast((a) => a.status === "running"));
+}
+
+/** Never a silent spinner: what's happening and for how long. No label when a step above already says it. */
+export function StatusLine({ label, since }: { label: string | null; since: number }) {
+  const [now, setNow] = useState(since);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const s = Math.max(0, Math.round((now - since) / 1000));
   return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin text-accent" />
-      {label}
+    <div className="flex flex-wrap items-center gap-x-2.5 text-sm text-muted-foreground">
+      {label ? (
+        <>
+          <Loader2 className="h-4 w-4 animate-spin text-accent" />
+          <span role="status">{label}</span>
+        </>
+      ) : null}
+      {s >= 2 ? (
+        <span className="text-xs tabular-nums">{s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}</span>
+      ) : null}
+      {s >= 45 ? <span className="text-xs">Taking longer than usual. You can wait or press Stop.</span> : null}
     </div>
   );
 }

@@ -39,7 +39,7 @@ export function ApprovalCard({
 
   const can = (a: "approve" | "reject") => request.accepted_answers.includes(a);
   return (
-    <div className="rounded-2xl border border-accent/40 bg-accent-soft/40 p-4 shadow-sm">
+    <div className="rounded-2xl border border-border bg-surface p-4 shadow-sm">
       <div className="flex items-start gap-3">
         <CircleDollarSign className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
         <div className="min-w-0 flex-1">

@@ -26,12 +26,19 @@ export function QuestionCard({
   const [text, setText] = useState<Record<string, string>>({});
   const open = request.status === "pending";
 
+  const chosen = (q: AgentQuestion): string => {
+    const labels = q.options.filter((o) => selected[q.id]?.includes(o.id)).map((o) => o.label);
+    const typed = text[q.id]?.trim();
+    return [...labels, ...(typed ? [typed] : [])].join(", ") || q.text;
+  };
+
   if (!open) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Check className="h-4 w-4 text-success" />
-        {request.status === "answered" ? "You answered: " : "Question closed: "}
-        <span className="truncate">{request.questions.map((q) => q.text).join(" · ")}</span>
+        {request.status === "answered" ? "Answered: " : "Question closed: "}
+        {/* fal doesn't send answers back, so they show only until the page reloads. */}
+        <span className="min-w-0">{request.questions.map(chosen).join(", ")}</span>
       </div>
     );
   }
@@ -67,7 +74,7 @@ export function QuestionCard({
     });
 
   return (
-    <div className="rounded-2xl border border-accent/40 bg-accent-soft/40 p-4 shadow-sm">
+    <div className="rounded-2xl border border-border bg-surface p-4 shadow-sm">
       <div className="mb-3 flex items-start gap-2">
         <MessageCircleQuestion className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
         <p className="text-sm font-medium">{request.prompt}</p>
@@ -89,10 +96,10 @@ export function QuestionCard({
                     onClick={() => toggle(q, o.id)}
                     aria-pressed={on}
                     className={cn(
-                      "rounded-lg border px-3 py-2 text-left text-sm transition cursor-pointer",
+                      "rounded-lg border px-3 py-2 text-left text-sm transition cursor-pointer disabled:cursor-default disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       on
-                        ? "border-accent bg-accent text-accent-foreground"
-                        : "border-border bg-surface hover:border-accent/60",
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-border bg-surface-2/50 hover:border-muted-foreground/60",
                     )}
                   >
                     <span className="font-medium">{o.label}</span>
@@ -113,6 +120,7 @@ export function QuestionCard({
                   if (e.key === "Enter" && answeredAll) submit();
                 }}
                 placeholder="Other: type your own"
+                aria-label={`Your own answer: ${q.text}`}
                 className="mt-2 h-9 w-full rounded-lg border border-border bg-surface px-3 text-sm outline-none focus:border-accent sm:w-72"
               />
             ) : null}
@@ -129,6 +137,8 @@ export function QuestionCard({
             <span className="text-xs text-muted-foreground">Answer each question to continue</span>
           ) : null}
         </div>
+      ) : pending ? (
+        <p className="mt-3 text-sm text-muted-foreground">Sending your answer…</p>
       ) : null}
     </div>
   );

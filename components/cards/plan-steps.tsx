@@ -11,9 +11,9 @@ export function BlockView({ block }: { block: AgentBlock }) {
   const plan = block as unknown as AgentPlanBlock;
   const steps = plan.data?.steps ?? [];
   return (
-    <div className="rounded-xl border border-border bg-surface/60 px-4 py-3">
-      <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        <ListChecks className="h-3.5 w-3.5" />
+    <div className="rounded-2xl border border-border bg-surface px-4 py-3">
+      <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+        <ListChecks className="h-4 w-4 text-muted-foreground" />
         {plan.data?.title || "Plan"}
       </div>
       <ol className="space-y-1">

@@ -1,11 +1,11 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- media comes from our own API; next/image adds nothing here */
-import { Download, ImageOff, Images, Pencil } from "lucide-react";
-import { useState } from "react";
+import { Download, ImageOff, Images, Pencil, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { AgentArtifact } from "@/lib/agent/types";
-import { artifactMedia } from "@/lib/agent/view";
-import { mediaUrl } from "@/lib/api-types";
+import { artifactMedia, modelName } from "@/lib/agent/view";
+import { downloadUrl, mediaUrl } from "@/lib/api-types";
 import { Button, cn } from "../ui";
 
 export interface ResultActions {
@@ -15,102 +15,213 @@ export interface ResultActions {
 
 const MAX_RETRIES = 3;
 
-/** A result with the obvious next steps: Download, Edit this and Use as reference. Still plays videos in older chats. */
+/** A result and its next steps. Still plays videos in older chats. */
 export function MediaCard({
   artifact,
   actions,
   disabled,
-  compact,
+  sample,
+  fill,
 }: {
   artifact: AgentArtifact;
   actions: ResultActions;
   disabled?: boolean;
-  compact?: boolean;
+  /** Demo result: say so on the image itself. */
+  sample?: boolean;
+  /** Fill the column, for results side by side. Otherwise the card hugs the image. */
+  fill?: boolean;
 }) {
   // A new result loads from fal until our copy is saved, so one failed load isn't final.
   const [tries, setTries] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const broken = tries > MAX_RETRIES;
   const file = mediaUrl(artifact.id);
   const src = tries ? `${file}?retry=${tries}` : file;
   const onError = () => setTimeout(() => setTries((n) => n + 1), 1500);
   const isVideo = artifactMedia(artifact) === "video";
-  const model = typeof artifact.metadata?.model === "string" ? artifact.metadata.model : null;
+  const model = modelName(artifact);
+  const alt = model ? `Made with ${model}` : "Result";
+  const waiting = !loaded && !broken && !isVideo;
+
+  const buttons = (after?: () => void) => (
+    <ResultButtons
+      artifact={artifact}
+      actions={actions}
+      disabled={disabled || broken}
+      canDownload={!broken}
+      isVideo={isVideo}
+      after={after}
+    />
+  );
 
   return (
     <figure
       className={cn(
-        "group overflow-hidden rounded-xl border border-border bg-surface",
-        compact ? "w-full" : "w-full",
+        "appear relative overflow-hidden rounded-2xl border border-border bg-surface",
+        fill || waiting || broken || isVideo ? "w-full" : "w-fit max-w-full min-w-[min(18rem,100%)]",
+        !fill && "max-w-xl",
       )}
     >
-      <div className="relative bg-surface-2">
-        {model && !broken ? (
-          <span className="pointer-events-none absolute top-2 left-2 z-10 rounded-md bg-black/55 px-1.5 py-0.5 text-[11px] text-white backdrop-blur">
-            {model}
-          </span>
-        ) : null}
-        {broken ? (
-          <div className="flex aspect-square flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-            <ImageOff className="h-6 w-6" />
-            This file is no longer available
-          </div>
-        ) : isVideo ? (
-          <video
+      {sample && !broken ? (
+        <span className="pointer-events-none absolute top-2.5 left-2.5 z-10 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white">
+          Sample
+        </span>
+      ) : null}
+      {broken ? (
+        <div className="flex aspect-[4/3] flex-col items-center justify-center gap-3 bg-surface-2 text-sm text-muted-foreground">
+          <ImageOff className="h-6 w-6" />
+          This file is no longer available
+          <Button size="sm" variant="outline" onClick={() => setTries(0)}>
+            Try again
+          </Button>
+        </div>
+      ) : isVideo ? (
+        <video
+          src={src}
+          controls
+          playsInline
+          loop
+          preload="metadata"
+          className="max-h-[520px] w-full bg-black object-contain"
+          onError={onError}
+        />
+      ) : (
+        <button
+          type="button"
+          aria-label="View full size"
+          onClick={() => setViewing(true)}
+          className={cn(
+            "relative block w-full cursor-zoom-in bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+            waiting && "shimmer aspect-[4/3]",
+          )}
+        >
+          <img
             src={src}
-            controls
-            playsInline
-            loop
-            preload="metadata"
-            className="max-h-[480px] w-full bg-black object-contain"
+            alt={alt}
+            className={cn(
+              "mx-auto block max-w-full transition-opacity duration-300",
+              fill ? "w-full" : "max-h-[min(520px,62dvh)]",
+              waiting && "absolute inset-0 opacity-0",
+            )}
+            onLoad={() => setLoaded(true)}
             onError={onError}
           />
-        ) : (
-          <a href={src} target="_blank" rel="noreferrer" title="Open full size">
-            <img
-              src={src}
-              alt={model ? `Generated with ${model}` : "Generated image"}
-              className="max-h-[480px] w-full object-contain"
-              onError={onError}
-            />
-          </a>
-        )}
-      </div>
-      <figcaption className="flex flex-wrap items-center gap-0.5 border-t border-border px-1.5 py-1.5">
+        </button>
+      )}
+      <figcaption className="flex items-center gap-0.5 p-1.5">{buttons()}</figcaption>
+      {viewing ? (
+        <Viewer src={src} alt={alt} onClose={() => setViewing(false)}>
+          {buttons(() => setViewing(false))}
+        </Viewer>
+      ) : null}
+    </figure>
+  );
+}
+
+function ResultButtons({
+  artifact,
+  actions,
+  disabled,
+  canDownload,
+  isVideo,
+  after,
+}: {
+  artifact: AgentArtifact;
+  actions: ResultActions;
+  disabled?: boolean;
+  canDownload: boolean;
+  isVideo: boolean;
+  after?: () => void;
+}) {
+  const run = (action: (a: AgentArtifact) => void) => () => {
+    // Close the viewer first, so the focus moves to the message box afterwards.
+    after?.();
+    setTimeout(() => action(artifact));
+  };
+  return (
+    <>
+      {!isVideo ? (
+        <>
+          <Button size="sm" variant="ghost" className="px-2.5" disabled={disabled} onClick={run(actions.onEdit)}>
+            <Pencil className="h-3.5 w-3.5" />
+            Edit this
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="px-2.5"
+            title="Make a new image guided by this one"
+            disabled={disabled}
+            onClick={run(actions.onReference)}
+          >
+            <Images className="h-3.5 w-3.5" />
+            Use as reference
+          </Button>
+        </>
+      ) : null}
+      {canDownload ? (
         <a
-          href={file}
+          href={downloadUrl(artifact.id)}
           download
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+          aria-label="Download"
+          title="Download"
+          className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Download className="h-4 w-4" />
-          Download
         </a>
-        {!isVideo ? (
-          <>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="px-2"
-              disabled={disabled || broken}
-              onClick={() => actions.onEdit(artifact)}
-            >
-              <Pencil className="h-4 w-4" />
-              Edit this
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="px-2"
-              title="Make a new image guided by this one"
-              disabled={disabled || broken}
-              onClick={() => actions.onReference(artifact)}
-            >
-              <Images className="h-4 w-4" />
-              Use as reference
-            </Button>
-          </>
-        ) : null}
-      </figcaption>
-    </figure>
+      ) : null}
+    </>
+  );
+}
+
+/** The image at full size. A native dialog brings Escape, focus trapping and the backdrop. */
+function Viewer({
+  src,
+  alt,
+  onClose,
+  children,
+}: {
+  src: string;
+  alt: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label="Full size image"
+      onClose={onClose}
+      onClick={(e) => {
+        if (!(e.target as Element).closest("img, button, a")) onClose();
+      }}
+      className="m-0 h-dvh max-h-none w-screen max-w-none bg-background/95 text-foreground backdrop:bg-black/60"
+    >
+      <div className="flex h-full flex-col gap-3 p-3 sm:p-6">
+        <Button size="icon" variant="secondary" aria-label="Close" className="ml-auto" onClick={onClose}>
+          <X className="h-4 w-4" />
+        </Button>
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <img src={src} alt={alt} className="max-h-full max-w-full rounded-lg object-contain" />
+        </div>
+        <div className="mx-auto flex items-center gap-1 rounded-xl border border-border bg-surface p-1">{children}</div>
+      </div>
+    </dialog>
+  );
+}
+
+/** Holds the place of a result that's still being made. */
+export function PendingCard({ fill }: { fill?: boolean }) {
+  return (
+    <div
+      aria-hidden
+      data-pending
+      className={cn("shimmer aspect-[4/3] w-full rounded-2xl border border-border", !fill && "max-w-xl")}
+    />
   );
 }
 
@@ -123,7 +234,7 @@ export function OriginalThumb({ src, kind }: { src: string; kind: "image" | "vid
       ) : (
         <img src={src} alt="Original" className="aspect-square w-full object-cover" />
       )}
-      <figcaption className="px-2 py-1.5 text-xs text-muted-foreground">Original</figcaption>
+      <figcaption className="px-2.5 py-1.5 text-xs text-muted-foreground">Original</figcaption>
     </figure>
   );
 }

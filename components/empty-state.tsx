@@ -1,41 +1,42 @@
 "use client";
 
-import { Coffee, ImagePlus, Layers, Store } from "lucide-react";
+/* eslint-disable @next/next/no-img-element -- small static files */
 
 export interface Example {
   id: string;
-  icon: React.ReactNode;
   title: string;
   prompt: string;
-  /** Attach the bundled sample photo first, so the edit flow works without a file. */
-  attachSample?: boolean;
+  /** A result this example can lead to. */
+  image: string;
+  /** Attach this bundled photo first, so the edit flow works without a file. */
+  attach?: string;
 }
 
 export const EXAMPLES: Example[] = [
   {
     id: "mug",
-    icon: <Coffee className="h-4 w-4" />,
     title: "Product shot",
     prompt: "Product shot of a ceramic coffee mug on a marble counter",
+    image: "/mock/mug-2.jpg",
   },
   {
-    id: "bakery",
-    icon: <Store className="h-4 w-4" />,
-    title: "Social post",
-    prompt: "Make something for my bakery's Instagram",
+    id: "poster",
+    title: "Event poster",
+    prompt: "Make a poster for my event",
+    image: "/mock/poster-2.jpg",
   },
   {
     id: "series",
-    icon: <Layers className="h-4 w-4" />,
     title: "Matching set",
     prompt: "A hero shot of a coffee mug, then a matching version at night",
+    image: "/mock/night.jpg",
   },
   {
     id: "edit",
-    icon: <ImagePlus className="h-4 w-4" />,
     title: "Edit a photo",
-    prompt: "Remove the background and put it on a beach",
-    attachSample: true,
+    prompt: "Make this mug red",
+    image: "/mock/mug-red.jpg",
+    attach: "/mock/mug-1.jpg",
   },
 ];
 
@@ -50,32 +51,36 @@ export function EmptyState({
   children: React.ReactNode;
 }) {
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-4 pb-16">
-      <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">
+    <div className="mx-auto my-auto w-full max-w-3xl px-4 py-8">
+      <h1 className="text-center text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
         What do you want to make?
       </h1>
-      <p className="mt-3 text-center text-muted-foreground">
-        Describe an image, or add a photo to change. I&apos;ll pick the model and ask only what matters.
+      <p className="mt-3 text-center text-balance text-muted-foreground">
+        Describe an image, or start from a photo. If something important is missing, I&apos;ll ask.
       </p>
       <div className="mt-8">{children}</div>
-      <div className="mt-5 grid gap-2 sm:grid-cols-2">
+      <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {EXAMPLES.map((e) => (
           <button
             key={e.id}
             type="button"
             disabled={disabled}
             onClick={() => onExample(e)}
-            className="group flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface/60 p-3 text-left transition hover:border-accent/60 hover:bg-surface disabled:opacity-50"
+            className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-border bg-surface text-left transition hover:border-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
           >
-            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
-              {e.icon}
+            <span className="block aspect-[4/3] w-full overflow-hidden bg-surface-2">
+              <img
+                src={e.image}
+                alt=""
+                className="h-full w-full object-cover object-bottom transition-transform duration-500 group-hover:scale-[1.04]"
+              />
             </span>
-            <span className="min-w-0">
-              <span className="block text-xs font-medium text-muted-foreground">
-                {e.title}
-                {e.attachSample ? " · uses a sample photo" : null}
+            <span className="block px-3 py-2.5">
+              <span className="block text-sm font-medium">{e.title}</span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
+                {e.prompt}
+                {e.attach ? " (uses a sample photo)" : null}
               </span>
-              <span className="block text-sm">{e.prompt}</span>
             </span>
           </button>
         ))}

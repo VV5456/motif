@@ -9,16 +9,17 @@ import {
   type ScenarioRuntime,
 } from "./runtime";
 
-/** Sample media in public/mock. Swap a file for a real fal output with the same name. */
+/** Sample media in public/mock: real results made with this app. */
 const MEDIA = {
   mug: ["/mock/mug-1.jpg", "/mock/mug-2.jpg"],
-  bakeryFeed: ["/mock/bakery-1.jpg", "/mock/bakery-2.jpg"],
-  bakeryStory: ["/mock/bakery-2.jpg", "/mock/bakery-1.jpg"],
+  series: ["/mock/day.jpg", "/mock/night.jpg"],
+  poster: ["/mock/poster-1.jpg", "/mock/poster-2.jpg"],
   generic: ["/mock/generic-1.jpg", "/mock/generic-2.jpg"],
-  edit: "/mock/beach-edit.jpg",
+  edit: "/mock/mug-red.jpg",
+  reference: "/mock/day.jpg",
 };
 
-const IMAGE_MODEL = "FLUX.1 [schnell]";
+const IMAGE_MODEL = "FLUX schnell";
 const EDIT_MODEL = "Nano Banana 2.1";
 const ENDPOINTS: Record<string, string> = {
   [IMAGE_MODEL]: "fal-ai/flux/schnell",
@@ -93,20 +94,22 @@ async function generateImages(
 
 // ---- 1. clear image request ------------------------------------------------------------
 
-export function imageScenario(prompt: string): Scenario {
+/** `again`: another version of the same request, so the samples swap places. */
+export function imageScenario(prompt: string, again = false): Scenario {
   return async (rt) => {
     rt.begin();
     await rt.wait(400);
     await understand(rt);
-    await makeImages(rt, prompt);
+    await makeImages(rt, prompt, again);
   };
 }
 
 const isProduct = (prompt: string) => /\bmug|coffee|ceramic|product/i.test(prompt);
 
-async function makeImages(rt: ScenarioRuntime, prompt: string) {
+async function makeImages(rt: ScenarioRuntime, prompt: string, again = false) {
   const product = isProduct(prompt);
-  const urls = product ? MEDIA.mug : MEDIA.generic;
+  const samples = product ? MEDIA.mug : /\bposter|event\b/i.test(prompt) ? MEDIA.poster : MEDIA.generic;
+  const urls = again ? [...samples].reverse() : samples;
   rt.push(
     planMessage("Plan", [
       "Expand your request into a detailed prompt",
@@ -119,7 +122,9 @@ async function makeImages(rt: ScenarioRuntime, prompt: string) {
   const made = await generateImages(rt, urls);
   rt.push(
     textMessage(
-      `I used ${IMAGE_MODEL} to make **two variations**. Both match your request; pick one and use **Edit this** to refine it.`,
+      samples === MEDIA.generic
+        ? "Here are **two variations**. They're sample images, because the demo can't draw your own idea. The real agent will."
+        : `I used ${IMAGE_MODEL} to make **two variations**. Pick one and use **Edit this** to refine it.`,
     ),
   );
   rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: IMAGE_COST * made.length });
@@ -139,7 +144,7 @@ export function clarifyScenario(): Scenario {
       type: "fal.input_request",
       kind: "clarification",
       status: "pending",
-      prompt: "A couple of quick choices so the result fits your feed:",
+      prompt: "A couple of quick choices so it fits where people will see it:",
       questions: [
         {
           id: formatQ,
@@ -147,7 +152,7 @@ export function clarifyScenario(): Scenario {
           multiple: false,
           allow_text: false,
           options: [
-            { id: "feed", label: "Feed post", description: "Square, 1:1" },
+            { id: "feed", label: "Feed post", description: "Portrait, 4:5" },
             { id: "story", label: "Story", description: "Vertical, 9:16" },
           ],
         },
@@ -176,14 +181,14 @@ export function clarifyScenario(): Scenario {
     const isStory = format === "story";
     rt.push(
       planMessage("Plan", [
-        `${isStory ? "Vertical 9:16 story" : "Square 1:1 feed post"} with a ${styleText} look`,
+        `${isStory ? "Vertical 9:16 story" : "Portrait 4:5 feed post"} with a ${styleText} look`,
         `Use ${IMAGE_MODEL}`,
         "Generate 2 options",
       ]),
     );
     await rt.wait(500);
     await chooseModel(rt, IMAGE_MODEL);
-    const made = await generateImages(rt, isStory ? MEDIA.bakeryStory : MEDIA.bakeryFeed);
+    const made = await generateImages(rt, MEDIA.poster);
     rt.push(
       textMessage(
         `I used ${IMAGE_MODEL} to make two ${isStory ? "story" : "feed"} options. Both have the ${styleText} look you picked.`,
@@ -232,7 +237,7 @@ async function makeEdit(rt: ScenarioRuntime, earlier: boolean) {
     textMessage(
       earlier
         ? `I used ${EDIT_MODEL} to make the change. I changed your latest image rather than starting over, so the rest of the scene stays the same.`
-        : `I used ${EDIT_MODEL} to make the change. Your original is on the left and the edit is on the right, with the rest of the scene kept the same.`,
+        : `I used ${EDIT_MODEL} to make the change. The rest of the scene stays the same.`,
     ),
   );
   rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: EDIT_COST });
@@ -246,7 +251,7 @@ export function referenceScenario(): Scenario {
     await rt.wait(400);
     await understand(rt, "Studying your references");
     await chooseModel(rt, EDIT_MODEL);
-    const made = await generateImages(rt, [MEDIA.generic[1]], {
+    const made = await generateImages(rt, [MEDIA.reference], {
       label: "Making a new image from your references",
       model: EDIT_MODEL,
     });
@@ -261,8 +266,8 @@ export function referenceScenario(): Scenario {
 
 // ---- 6. several connected pieces, each building on the last ---------------------------------
 
-export function seriesScenario(prompt: string): Scenario {
-  const [hero, match] = isProduct(prompt) ? MEDIA.mug : MEDIA.generic;
+export function seriesScenario(): Scenario {
+  const [hero, match] = MEDIA.series;
   return async (rt) => {
     rt.begin();
     await rt.wait(400);

@@ -35,7 +35,7 @@ Click any example on the start screen, or type your own:
 | Try | What happens |
 | --- | --- |
 | *Product shot of a ceramic coffee mug on a marble counter* | Live steps, progress "1 of 2", two images, cost |
-| *Make something for my bakery's Instagram* | A question card with clickable options and an "Other" box, then results |
+| *Make a poster for my event* | A question card with clickable options and an "Other" box, then results |
 | *A hero shot of a coffee mug, then a matching version at night* | A plan, then each step in order, the second image built from the first |
 | *make the cup red*, after a result | An edit of the earlier image, without picking it |
 | *red version*, after a result | The agent asks whether you mean an edit or a new image |

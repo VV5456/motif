@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- local previews and our own API */
 import { ArrowUp, ImageIcon, Link2, Loader2, Paperclip, Square, X } from "lucide-react";
-import { forwardRef, useImperativeHandle, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { forwardRef, useImperativeHandle, useRef, type Dispatch, type SetStateAction } from "react";
 import type { RefMode } from "@/lib/agent/types";
 import type { ArtifactRefDTO, AttachmentDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
@@ -57,14 +57,15 @@ export const Composer = forwardRef<
 ) {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [dragOver, setDragOver] = useState(false);
 
   const uploading = draft.attachments.some((a) => a.status === "uploading");
   const hasContent =
     draft.text.trim().length > 0 ||
     draft.refs.length > 0 ||
     draft.attachments.some((a) => a.status === "ready");
-  const canSend = hasContent && !uploading && !running && !sending;
+  // Never leave a photo out silently: a failed one has to be removed first.
+  const failed = draft.attachments.some((a) => a.status === "error");
+  const canSend = hasContent && !uploading && !failed && !running && !sending;
 
   const update = (key: string, patch: Partial<PendingAttachment>) =>
     setDraft((d) => ({
@@ -116,22 +117,7 @@ export const Composer = forwardRef<
 
   return (
     <div
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes("Files")) {
-          e.preventDefault();
-          setDragOver(true);
-        }
-      }}
-      onDragLeave={() => setDragOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDragOver(false);
-        addFiles(Array.from(e.dataTransfer.files));
-      }}
-      className={cn(
-        "rounded-2xl border bg-surface shadow-sm transition",
-        dragOver ? "border-accent ring-2 ring-ring" : "border-border focus-within:border-accent/60",
-      )}
+      className="rounded-2xl border border-border bg-surface shadow-sm transition focus-within:border-muted-foreground/60"
     >
       {draft.attachments.length > 0 || draft.refs.length > 0 ? (
         <div className="flex flex-wrap gap-2 px-3 pt-3">
@@ -185,8 +171,9 @@ export const Composer = forwardRef<
             addUrl(text);
           }
         }}
-        placeholder={placeholder ?? "Describe an image… (paste a photo or link to use it)"}
-        className="field-sizing-content block max-h-48 min-h-[52px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] outline-none placeholder:text-muted-foreground"
+        aria-label="Message"
+        placeholder={placeholder ?? "Describe an image or add a photo"}
+        className="field-sizing-content block max-h-48 min-h-[52px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base outline-none sm:text-[15px] placeholder:text-muted-foreground"
       />
       <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
         <div className="flex items-center gap-1">
@@ -201,9 +188,9 @@ export const Composer = forwardRef<
               e.target.value = "";
             }}
           />
-          <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()} title="Attach a photo">
+          <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()}>
             <Paperclip className="h-4 w-4" />
-            <span className="hidden sm:inline">Attach</span>
+            Add photo
           </Button>
         </div>
         {running ? (
@@ -215,11 +202,12 @@ export const Composer = forwardRef<
           <Button
             variant="primary"
             size="icon"
+            className="rounded-full"
             onClick={onSend}
             disabled={!canSend}
             loading={sending}
             aria-label="Send"
-            title={uploading ? "Waiting for uploads…" : "Send"}
+            title={uploading ? "Waiting for uploads…" : failed ? "Remove the file that couldn't be added first" : "Send"}
           >
             {!sending ? <ArrowUp className="h-4 w-4" /> : null}
           </Button>

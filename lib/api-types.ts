@@ -52,6 +52,8 @@ export interface ChatRequestBody {
   attachmentIds: string[];
   artifactRefs: string[];
   refMode: RefMode;
+  /** Asks for another version of a message already sent. */
+  again?: boolean;
 }
 
 export interface ChatResponseBody {
@@ -67,6 +69,11 @@ export interface ApiErrorBody {
   /** Set when the failed turn was saved to a chat. */
   conversationId?: string;
   turnId?: string;
+}
+
+/** Saves the file under a readable name instead of opening it. */
+export function downloadUrl(id: string): string {
+  return `${mediaUrl(id)}?download=1`;
 }
 
 /** Media is always addressed through our API by a database id, never by path. */

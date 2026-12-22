@@ -9,7 +9,8 @@ import { Button, cn, timeAgo } from "./ui";
 export function Sidebar({
   conversations,
   activeId,
-  loading,
+  state,
+  onReload,
   onSelect,
   onNew,
   onRename,
@@ -17,7 +18,8 @@ export function Sidebar({
 }: {
   conversations: ConversationSummaryDTO[];
   activeId: string | null;
-  loading: boolean;
+  state: "loading" | "ready" | "error";
+  onReload: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onRename: (id: string, title: string) => void;
@@ -30,18 +32,24 @@ export function Sidebar({
           <Plus className="h-4 w-4" /> New chat
         </Button>
       </div>
-      <div className="px-4 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Your chats
-      </div>
+      <h2 className="px-4 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">Your chats</h2>
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
-        {loading && conversations.length === 0 ? (
+        {state === "loading" && conversations.length === 0 ? (
           <div className="space-y-2 p-2">
             {[0, 1, 2].map((i) => (
               <div key={i} className="shimmer h-12 rounded-lg" />
             ))}
           </div>
         ) : null}
-        {!loading && conversations.length === 0 ? (
+        {state === "error" ? (
+          <div className="px-2 py-3 text-sm text-muted-foreground">
+            Couldn&apos;t load your chats.
+            <Button size="sm" variant="outline" className="mt-2 block" onClick={onReload}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
+        {state === "ready" && conversations.length === 0 ? (
           <p className="px-2 py-3 text-sm text-muted-foreground">
             Everything you make is saved here, so you can come back to it.
           </p>
@@ -93,6 +101,10 @@ function Row({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
+          onBlur={(e) => {
+            if (!e.currentTarget.form?.contains(e.relatedTarget)) setEditing(false);
+          }}
+          aria-label="Chat name"
           maxLength={80}
           className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm outline-none focus:border-accent"
         />
@@ -106,12 +118,17 @@ function Row({
   return (
     <div
       className={cn(
-        "group relative flex cursor-pointer items-center gap-3 rounded-lg p-1.5 transition",
+        "group relative rounded-lg transition",
         active ? "bg-surface-2" : "hover:bg-surface-2/60",
       )}
-      onClick={onSelect}
       onMouseLeave={() => setConfirming(false)}
     >
+      <button
+        type="button"
+        aria-current={active ? "page" : undefined}
+        onClick={onSelect}
+        className="flex w-full cursor-pointer items-center gap-3 rounded-lg p-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
       <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-2 text-muted-foreground">
         {c.thumbnailUrl ? (
           c.thumbnailKind === "video" ? (
@@ -129,12 +146,14 @@ function Row({
         <div className="truncate text-sm">{c.title}</div>
         <div className="text-xs text-muted-foreground">{timeAgo(c.updatedAt)}</div>
       </div>
+      </button>
       <div
         className={cn(
-          "absolute right-1.5 flex items-center gap-0.5 rounded-md bg-surface-2 opacity-0 transition group-hover:opacity-100",
-          confirming && "opacity-100",
+          "invisible absolute inset-y-0 right-1.5 my-auto flex h-8 items-center gap-0.5 rounded-md bg-surface-2 group-focus-within:visible group-hover:visible",
+          // Touch screens have no hover: the open chat keeps its buttons.
+          active && "pointer-coarse:visible",
+          confirming && "visible",
         )}
-        onClick={(e) => e.stopPropagation()}
       >
         {confirming ? (
           <>
@@ -147,7 +166,10 @@ function Row({
           </>
         ) : (
           <>
-            <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Rename chat" onClick={() => setEditing(true)}>
+            <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Rename chat" onClick={() => {
+              setTitle(c.title);
+              setEditing(true);
+            }}>
               <Pencil className="h-3.5 w-3.5" />
             </Button>
             <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Delete chat" onClick={() => setConfirming(true)}>

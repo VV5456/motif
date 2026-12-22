@@ -30,6 +30,7 @@ export class MockAgent implements AgentGateway {
       retryOfFailure: this.failedOnce.has(failKey),
       hasEarlierImages: opts.hasEarlierImages,
       refMode: opts.refMode,
+      again: opts.again,
     });
     if (name === "fail") this.failedOnce.add(failKey);
 
