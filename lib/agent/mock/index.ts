@@ -93,7 +93,7 @@ export class MockAgent implements AgentGateway {
     return null;
   }
 
-  async conversationCostNanoUsd(): Promise<number | null> {
+  async generationCosts(): Promise<null> {
     return null;
   }
 

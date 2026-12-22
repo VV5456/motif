@@ -75,17 +75,17 @@ Browser (React) ──HTTP + SSE──▶ Next.js API routes ──▶ AgentGate
 
 ### Models
 
-The live agent is told which models to use, so it doesn't spend time searching or pick premium
-ones: `fal-ai/flux/schnell` for new images ($0.003 per megapixel) and
-`blackforestlabs/flux-3/klein/edit-image` for edits (about $0.009 at 1K). The rules are in
-`lib/agent/policy.ts` and travel with each live turn, because the Agent SDK has no system prompt
-and its settings can't pin an editing model. They are instructions, not a hard limit.
+The live agent is asked to use specific models, so it doesn't spend time searching or pick premium
+ones your key may not allow: `fal-ai/flux/schnell` for new images ($0.003 per megapixel) and
+`google/nano-banana-2.1/edit` for edits (about $0.04 to $0.06 each). The request is a short
+note added to each live turn (`lib/agent/preferences.ts`), because the SDK's settings can't pin an
+editing model. It is a preference, not a hard limit.
 
 ### Cost per run
 
-Each result shows its cost from the response's own `usage.cost` (settled, else estimated).
-If that's missing, it uses the change in the conversation's
-`conversations.generationSummary` total since the previous turn. In demo mode, costs are
+Each run shows its cost from the response's own `usage.cost` when there is one. Otherwise it adds up
+that run's generations from fal's `conversations.generationSummary`. fal prices a generation after
+it finishes, so the cost can take a moment to appear. In demo mode, costs are
 illustrative and marked "no credits used".
 
 ### Layout
@@ -109,7 +109,7 @@ data/                  created at runtime, git-ignored
 | `FAL_KEY` | none | fal API key with Agent access; server only |
 | `AGENT_MODE` | `auto` | `auto`, `mock` or `live`; auto means live only when `FAL_KEY` is set |
 | `FAL_IMAGE_MODEL` | `fal-ai/flux/schnell` | Model for new images |
-| `FAL_EDIT_MODEL` | `blackforestlabs/flux-3/klein/edit-image` | Model for edits |
+| `FAL_EDIT_MODEL` | `google/nano-banana-2.1/edit` | Model for edits |
 | `MOCK_SPEED` | `1` | Multiplies demo delays; `0` is instant |
 | `DATA_DIR` | `./data` | SQLite file, archived media, uploads |
 | `MAX_UPLOAD_MB` | `50` | Largest attachment accepted |

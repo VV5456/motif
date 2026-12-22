@@ -5,7 +5,7 @@ import { AlertTriangle, Ban, ImageIcon, Link2, RotateCcw, Sparkles, WifiOff } fr
 import { useEffect, useRef, useState } from "react";
 import { useResponseStream } from "@/hooks/use-response-stream";
 import type { AgentAnswer, AgentResponseView, TurnStatus } from "@/lib/agent/types";
-import { isTerminal, responseCostUsd, responseError, turnStatusFor } from "@/lib/agent/view";
+import { generationRequestIds, isTerminal, responseCostUsd, responseError, turnStatusFor } from "@/lib/agent/view";
 import type { TurnDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
 import { AgentOutput, type AnswerState } from "./agent-output";
@@ -95,6 +95,12 @@ export function TurnView({
     ...turn.artifactRefs.map((r) => ({ src: r.previewUrl, kind: r.mediaType })),
   ];
   const cost = settledCost ?? (snapshot && snapshot.status !== "in_progress" ? responseCostUsd(snapshot) : null);
+  const finished = status === "completed" || status === "failed" || status === "cancelled";
+  const costPending = useLateCost(
+    turn.responseId,
+    !demo && finished && cost === null && !!snapshot && generationRequestIds(snapshot).length > 0,
+    setSettledCost,
+  );
   const errorMessage = ended?.error ?? (snapshot && responseError(snapshot)) ?? turn.errorMessage;
 
   return (
@@ -167,7 +173,8 @@ export function TurnView({
             </div>
           ) : null}
 
-          {(status === "completed" || status === "failed") && cost !== null ? (
+          {costPending ? <p className="text-xs text-muted-foreground">Checking the cost…</p> : null}
+          {finished && cost !== null && (demo || cost > 0) ? (
             <p className="text-xs text-muted-foreground">
               Cost {formatUsd(cost)}
               {demo ? " · sample result, no credits used" : null}
@@ -194,6 +201,29 @@ function Elapsed({ since }: { since: number }) {
       {s >= 45 ? " · taking longer than usual. You can wait or press Stop." : null}
     </p>
   );
+}
+
+/** fal prices a generation after it finishes, so ask a few times, further and further apart. */
+const COST_CHECKS_MS = [2_000, 5_000, 12_000, 30_000, 75_000];
+
+function useLateCost(responseId: string | null, missing: boolean, onCost: (usd: number) => void) {
+  const [checking, setChecking] = useState(true);
+  const onCostRef = useRef(onCost);
+  useEffect(() => {
+    onCostRef.current = onCost;
+  });
+  useEffect(() => {
+    if (!responseId || !missing) return;
+    const timers = COST_CHECKS_MS.map((ms, i) =>
+      setTimeout(async () => {
+        const res = await api.cost(responseId).catch(() => null);
+        if (res && res.costUsd !== null) onCostRef.current(res.costUsd);
+        else if (i === COST_CHECKS_MS.length - 1) setChecking(false);
+      }, ms),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [responseId, missing]);
+  return missing && checking;
 }
 
 function UserBubble({ turn }: { turn: TurnDTO }) {

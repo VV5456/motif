@@ -1,20 +1,19 @@
 import "server-only";
 import {
   getArtifactByFalId,
-  getConversation,
   getTurn,
   saveTurnSnapshot,
-  setConversationCostTotal,
   setFalConversationId,
   setTurnStatus,
   touchConversation,
   upsertArtifact,
 } from "../db/repository";
 import { archiveArtifact } from "../media/archiver";
+import { turnCostUsd } from "./cost";
 import { getGateway } from "./gateway";
 import type { AgentResponseView } from "./types";
 import { agentErrorMessage } from "../http";
-import { artifactFile, artifactMedia, isStopped, responseCostUsd, turnStatusFor } from "./view";
+import { artifactFile, artifactMedia, isStopped, isTerminal, responseCostUsd, turnStatusFor } from "./view";
 
 /** Waits between attempts when a live stream breaks; any new snapshot starts the list over. */
 const RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
@@ -104,16 +103,8 @@ export function recordArtifacts(conversationId: string, turnId: string, snapshot
 
 async function settle(conversationId: string, turnId: string, snapshot: AgentResponseView) {
   setFalConversationId(conversationId, snapshot.fal.conversation_id);
-  let cost = responseCostUsd(snapshot);
-  // Live fallback when the response has no usage.cost: diff the conversation's billed total.
-  if (cost === null && snapshot.status !== "in_progress") {
-    const total = await getGateway().conversationCostNanoUsd(snapshot.fal.conversation_id);
-    if (total !== null) {
-      const previous = getConversation(conversationId)?.cost_total_nano ?? 0;
-      cost = Math.max(0, total - previous) / 1e9;
-      setConversationCostTotal(conversationId, total);
-    }
-  }
+  // Often still unpriced here; the browser asks again through /api/responses/:id/cost.
+  const cost = isTerminal(snapshot) ? await turnCostUsd(snapshot) : responseCostUsd(snapshot);
   saveTurnSnapshot(turnId, snapshot, turnStatusFor(snapshot), cost);
   touchConversation(conversationId);
 }

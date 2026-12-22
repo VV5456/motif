@@ -1,7 +1,7 @@
 import "server-only";
 import { createFalClient, type FalClient } from "@fal-ai/client";
-import type { AgentGateway } from "./gateway";
-import { withPolicy } from "./policy";
+import type { AgentGateway, GenerationCosts } from "./gateway";
+import { withPreferences } from "./preferences";
 import type { AgentAnswer, AgentRequest, AgentResponseView } from "./types";
 import { toView } from "./view";
 
@@ -22,7 +22,7 @@ export class LiveAgent implements AgentGateway {
 
   async start(req: AgentRequest, opts: { idempotencyKey: string }) {
     const request: AgentRequest = {
-      ...withPolicy(req),
+      ...withPreferences(req),
       fal: { on_ambiguity: "ask", ...req.fal },
     };
     return toView(
@@ -59,10 +59,14 @@ export class LiveAgent implements AgentGateway {
     return this.fal.storage.upload(file);
   }
 
-  async conversationCostNanoUsd(falConversationId: string) {
+  async generationCosts(falConversationId: string): Promise<GenerationCosts | null> {
     try {
-      const summary = await this.fal.agent.conversations.generationSummary(falConversationId);
-      return summary.totalCostNanoUsd;
+      // fal returns these two fields, but the alpha SDK's type doesn't list them yet.
+      const summary = (await this.fal.agent.conversations.generationSummary(falConversationId)) as {
+        costsByRequestId?: Record<string, number>;
+        pricingSettling?: boolean;
+      };
+      return { byRequest: summary.costsByRequestId ?? {}, settling: summary.pricingSettling ?? false };
     } catch {
       return null;
     }

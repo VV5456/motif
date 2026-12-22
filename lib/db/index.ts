@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS conversations (
   title               TEXT,
   fal_conversation_id TEXT,
   mode                TEXT NOT NULL,
-  cost_total_nano     INTEGER,
   created_at          INTEGER NOT NULL,
   updated_at          INTEGER NOT NULL
 );

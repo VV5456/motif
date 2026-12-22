@@ -34,8 +34,15 @@ export interface AgentGateway {
   /** Live: upload to fal storage and return a public URL. Mock: null (nothing leaves the machine). */
   uploadPublic(file: Blob): Promise<string | null>;
 
-  /** Live: billed generation total for a fal conversation, in nano-USD. Mock: null. */
-  conversationCostNanoUsd(falConversationId: string): Promise<number | null>;
+  /** Live: what fal has billed so far for each generation in a conversation. Mock: null. */
+  generationCosts(falConversationId: string): Promise<GenerationCosts | null>;
+}
+
+export interface GenerationCosts {
+  /** Nano-USD by request id. A request is missing until fal has priced it. */
+  byRequest: Record<string, number>;
+  /** True while fal is still working out prices. */
+  settling: boolean;
 }
 
 export function resolveMode(): AgentMode {

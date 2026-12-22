@@ -19,7 +19,6 @@ interface ConversationRow {
   title: string | null;
   fal_conversation_id: string | null;
   mode: AgentMode;
-  cost_total_nano: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -95,8 +94,8 @@ export function setFalConversationId(id: string, falId: string) {
     .run(falId, id);
 }
 
-export function setConversationCostTotal(id: string, nano: number) {
-  db().prepare("UPDATE conversations SET cost_total_nano = ? WHERE id = ?").run(nano, id);
+export function setTurnCost(turnId: string, usd: number) {
+  db().prepare("UPDATE turns SET cost_usd = ? WHERE id = ?").run(usd, turnId);
 }
 
 export function touchConversation(id: string) {

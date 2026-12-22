@@ -99,6 +99,21 @@ export function responseCostUsd(response: AgentResponse): number | null {
   return cost.settled ?? cost.estimated ?? cost.reserved ?? null;
 }
 
+/** fal's ids for the generations a response started, including ones that were stopped. */
+export function generationRequestIds(response: AgentResponse): string[] {
+  const ids = new Set<string>();
+  for (const item of response.output) {
+    const id = item.type === "fal.artifact" ? item.metadata?.request_id : undefined;
+    if (typeof id === "string") ids.add(id);
+  }
+  for (const activity of response.fal.activities ?? []) {
+    if (activity.kind !== "tool") continue;
+    const id = (activity.output as { requestId?: unknown } | null | undefined)?.requestId;
+    if (typeof id === "string") ids.add(id);
+  }
+  return [...ids];
+}
+
 /** The first file of an artifact, which is the media itself for image and video. */
 export function artifactFile(artifact: AgentArtifact) {
   return artifact.files?.find((f) => f.role === "primary") ?? artifact.files?.[0];

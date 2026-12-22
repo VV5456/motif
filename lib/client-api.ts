@@ -64,6 +64,7 @@ export const api = {
     call<{ snapshot: AgentResponseView | null }>(`/api/responses/${responseId}/cancel`, {
       method: "POST",
     }),
+  cost: (responseId: string) => call<{ costUsd: number | null }>(`/api/responses/${responseId}/cost`),
   uploadFile: async (file: File): Promise<AttachmentDTO> => {
     const form = new FormData();
     form.append("file", file);
