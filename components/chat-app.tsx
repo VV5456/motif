@@ -312,9 +312,9 @@ export function ChatApp() {
         <div className="flex h-14 items-center justify-between px-4">
           <button className="flex items-center gap-2 font-semibold cursor-pointer" onClick={() => router.push("/")}>
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-sm text-accent-foreground">
-              S
+              M
             </span>
-            Studio Agent
+            Motif
           </button>
           <Button size="icon" variant="ghost" className="md:hidden" aria-label="Close menu" onClick={() => setDrawer(false)}>
             <X className="h-4 w-4" />

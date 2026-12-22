@@ -1,4 +1,4 @@
-# Studio Agent: an AI creative agent
+# Motif: an AI creative agent
 
 A chat app where you describe an image and an agent built on the
 [fal Agent SDK](https://fal.ai/agent) makes or edits it in the conversation. It picks the

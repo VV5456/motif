@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Studio Agent: describe it, get it made",
+  title: "Motif: describe it, get it made",
   description:
     "Describe an image. The agent picks the model, asks only what matters, and makes it.",
 };
