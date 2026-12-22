@@ -60,8 +60,9 @@ export function isStopped(response: AgentResponse): boolean {
 export function turnStatusFor(response: AgentResponse): TurnStatus {
   switch (response.status) {
     case "completed":
-    case "incomplete":
       return "completed";
+    // The agent stopped early. Results so far are kept, but it isn't a success.
+    case "incomplete":
     case "failed":
       return "failed";
     case "cancelled":
@@ -69,6 +70,26 @@ export function turnStatusFor(response: AgentResponse): TurnStatus {
     default:
       return response.fal.phase === "waiting_for_input" ? "waiting" : "running";
   }
+}
+
+const NO_CREDITS = /exhausted balance|insufficient (balance|credits?|funds)|out of credits|no credits|top up/i;
+
+export const NO_CREDITS_MESSAGE =
+  "Your fal account is out of credits. Add credits at fal.ai/dashboard/billing and retry, or remove FAL_KEY to use demo mode.";
+
+export function isNoCredits(message: string | null | undefined): boolean {
+  return !!message && NO_CREDITS.test(message);
+}
+
+/** What to tell the user when a run ends without finishing; null if it didn't. */
+export function responseError(response: AgentResponse): string | null {
+  if (turnStatusFor(response) !== "failed") return null;
+  const message = response.error?.message;
+  if (isNoCredits(message)) return NO_CREDITS_MESSAGE;
+  if (message) return message;
+  return response.status === "incomplete"
+    ? "The agent stopped before finishing. Anything it made is kept above."
+    : "Something went wrong while making this.";
 }
 
 /** Per-run cost in USD from the response's own usage block: settled, else estimated. */
@@ -81,4 +102,10 @@ export function responseCostUsd(response: AgentResponse): number | null {
 /** The first file of an artifact, which is the media itself for image and video. */
 export function artifactFile(artifact: AgentArtifact) {
   return artifact.files?.find((f) => f.role === "primary") ?? artifact.files?.[0];
+}
+
+/** Image or video, from media_type or else the file's MIME type. Null for anything the UI can't show. */
+export function artifactMedia(artifact: AgentArtifact): "image" | "video" | null {
+  const type = artifact.media_type ?? artifactFile(artifact)?.mime_type?.split("/")[0];
+  return type === "image" || type === "video" ? type : null;
 }

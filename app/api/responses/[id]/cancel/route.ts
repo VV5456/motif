@@ -1,6 +1,7 @@
 import { getGateway } from "@/lib/agent/gateway";
 import { MockNotFoundError } from "@/lib/agent/mock/runtime";
-import { turnStatusFor } from "@/lib/agent/view";
+import { isTerminal, turnStatusFor } from "@/lib/agent/view";
+import { ensureWatcher } from "@/lib/agent/watcher";
 import { getTurnByResponseId, saveTurnSnapshot, setTurnStatus } from "@/lib/db/repository";
 import { agentErrorResponse, jsonError } from "@/lib/http";
 
@@ -12,6 +13,8 @@ export async function POST(_request: Request, ctx: RouteContext<"/api/responses/
   try {
     const snapshot = await getGateway().cancel(id);
     saveTurnSnapshot(turn.id, snapshot, turnStatusFor(snapshot));
+    // A run waiting for an answer has no watcher, so start one to record the final state.
+    if (!isTerminal(snapshot)) ensureWatcher(turn.id, id);
     return Response.json({ snapshot });
   } catch (err) {
     if (err instanceof MockNotFoundError) {

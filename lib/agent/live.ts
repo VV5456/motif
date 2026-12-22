@@ -1,6 +1,7 @@
 import "server-only";
 import { createFalClient, type FalClient } from "@fal-ai/client";
 import type { AgentGateway } from "./gateway";
+import { withPolicy } from "./policy";
 import type { AgentAnswer, AgentRequest, AgentResponseView } from "./types";
 import { toView } from "./view";
 
@@ -21,7 +22,7 @@ export class LiveAgent implements AgentGateway {
 
   async start(req: AgentRequest, opts: { idempotencyKey: string }) {
     const request: AgentRequest = {
-      ...req,
+      ...withPolicy(req),
       fal: { on_ambiguity: "ask", ...req.fal },
     };
     return toView(

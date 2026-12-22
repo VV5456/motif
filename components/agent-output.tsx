@@ -9,7 +9,7 @@ import type {
   AgentOutputItem,
   AgentResponseView,
 } from "@/lib/agent/types";
-import { isStopped } from "@/lib/agent/view";
+import { artifactMedia, isStopped } from "@/lib/agent/view";
 import { ApprovalCard } from "./cards/approval-card";
 import { MediaCard, OriginalThumb, type ResultActions } from "./cards/media-card";
 import { BlockView } from "./cards/plan-steps";
@@ -29,7 +29,7 @@ function group(output: AgentOutputItem[]): Group[] {
     if (item.type === "fal.operation") {
       if (last?.kind === "steps") last.ops.push(item);
       else groups.push({ kind: "steps", key: item.id, ops: [item] });
-    } else if (item.type === "fal.artifact" && (item.media_type === "image" || item.media_type === "video")) {
+    } else if (item.type === "fal.artifact" && artifactMedia(item)) {
       if (last?.kind === "media") last.artifacts.push(item);
       else groups.push({ kind: "media", key: item.id, artifacts: [item] });
     } else {

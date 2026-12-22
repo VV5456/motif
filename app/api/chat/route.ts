@@ -16,7 +16,7 @@ import {
   setTurnStatus,
   type TurnInput,
 } from "@/lib/db/repository";
-import { agentErrorResponse, jsonError } from "@/lib/http";
+import { agentErrorMessage, jsonError } from "@/lib/http";
 
 const Body = z.object({
   conversationId: z.string().min(1).optional(),
@@ -35,17 +35,23 @@ export async function POST(request: Request) {
   }
 
   const gateway = getGateway();
-  let conversationId = parsed.data.conversationId;
-  if (conversationId) {
-    if (!getConversation(conversationId)) return jsonError("Chat not found.", 404);
-    if (activeTurn(conversationId)) {
+  const existing = parsed.data.conversationId ? getConversation(parsed.data.conversationId) : undefined;
+  if (parsed.data.conversationId) {
+    if (!existing) return jsonError("Chat not found.", 404);
+    // Conversation and artifact ids from one engine mean nothing to the other.
+    if (existing.mode !== gateway.mode) {
+      return jsonError(
+        existing.mode === "mock"
+          ? "This chat was made in demo mode. Start a new chat to use the real agent."
+          : "This chat was made with the real agent. Start a new chat to use demo mode.",
+        409,
+        "wrong_mode",
+      );
+    }
+    if (activeTurn(existing.id)) {
       return jsonError("The agent is still working on this chat. Wait for it, or press Stop.", 409, "busy");
     }
-  } else {
-    conversationId = crypto.randomUUID();
-    createConversation(conversationId, titleFrom(text), gateway.mode);
   }
-  const conversation = getConversation(conversationId)!;
 
   // Build the SDK request: text, then attachments, then references to earlier results.
   const content: AgentInputContent[] = [];
@@ -70,8 +76,11 @@ export async function POST(request: Request) {
 
   const agentRequest: AgentRequest = {
     input: [{ role: "user", content }],
-    ...(conversation.fal_conversation_id ? { conversation: conversation.fal_conversation_id } : {}),
+    ...(existing?.fal_conversation_id ? { conversation: existing.fal_conversation_id } : {}),
   };
+
+  const conversationId = existing?.id ?? crypto.randomUUID();
+  if (!existing) createConversation(conversationId, titleFrom(text), gateway.mode);
 
   // The turn row exists before start(), with its idempotency key, so a crash can't double-run.
   const turnId = crypto.randomUUID();
@@ -96,10 +105,9 @@ export async function POST(request: Request) {
       snapshot,
     } satisfies ChatResponseBody);
   } catch (err) {
-    const res = agentErrorResponse(err);
-    const body = (await res.clone().json()) as { error: string };
-    setTurnStatus(turnId, "failed", body.error);
-    return res;
+    const e = agentErrorMessage(err);
+    setTurnStatus(turnId, "failed", e.message);
+    return jsonError(e.message, e.status, e.code, { conversationId, turnId });
   }
 }
 

@@ -4,7 +4,7 @@ import { Menu, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentArtifact, AgentMode, TurnStatus } from "@/lib/agent/types";
-import { artifactFile } from "@/lib/agent/view";
+import { artifactFile, artifactMedia } from "@/lib/agent/view";
 import {
   mediaUrl,
   type ArtifactRefDTO,
@@ -39,7 +39,7 @@ export function ChatApp() {
   const [mode, setMode] = useState<AgentMode | null>(null);
   const [conversations, setConversations] = useState<ConversationSummaryDTO[]>([]);
   const [listLoading, setListLoading] = useState(true);
-  const [conv, setConv] = useState<{ id: string; title: string } | null>(null);
+  const [conv, setConv] = useState<{ id: string; title: string; mode: AgentMode | null } | null>(null);
   const [turns, setTurns] = useState<TurnDTO[]>([]);
   const [convState, setConvState] = useState<"idle" | "loading" | "missing">("idle");
   // undefined = first render, so the initial URL is always loaded.
@@ -50,6 +50,7 @@ export function ChatApp() {
   const [sendError, setSendError] = useState<{ message: string; payload: Payload } | null>(null);
   const [active, setActive] = useState<{ turnId: string; responseId: string | null; status: TurnStatus } | null>(null);
   const [stopping, setStopping] = useState(false);
+  const [stops, setStops] = useState<Record<string, number>>({});
   const [drawer, setDrawer] = useState(false);
   const composerRef = useRef<ComposerHandle>(null);
 
@@ -68,14 +69,17 @@ export function ChatApp() {
 
   // When the URL moves to a chat we don't hold, reset during render, then load it.
   // (After the first send, the URL moves to the chat we just created: nothing to reset.)
-  if (routeId !== prevRoute && (routeId === null || routeId !== conv?.id)) {
+  if (routeId !== prevRoute) {
     setPrevRoute(routeId);
-    setActive(null);
-    setSendError(null);
-    setDrawer(false);
-    setConv(null);
-    setTurns([]);
-    setConvState(routeId ? "loading" : "idle");
+    if (routeId === null || routeId !== conv?.id) {
+      setActive(null);
+      setStopping(false);
+      setSendError(null);
+      setDrawer(false);
+      setConv(null);
+      setTurns([]);
+      setConvState(routeId ? "loading" : "idle");
+    }
   }
   useEffect(() => {
     if (!routeId || convState !== "loading") return;
@@ -84,7 +88,7 @@ export function ChatApp() {
       .conversation(routeId)
       .then((dto) => {
         if (cancelled) return;
-        setConv({ id: dto.conversation.id, title: dto.conversation.title });
+        setConv({ id: dto.conversation.id, title: dto.conversation.title, mode: dto.conversation.mode });
         setTurns(dto.turns);
         setConvState("idle");
       })
@@ -116,6 +120,30 @@ export function ChatApp() {
   const send = async (payload: Payload, fromDraft: boolean) => {
     setSending(true);
     setSendError(null);
+    const addTurn = (
+      saved: { conversationId: string; turnId: string },
+      rest: Pick<TurnDTO, "status" | "responseId" | "snapshot" | "errorMessage">,
+    ) => {
+      if (!conv) {
+        // First message of a new chat: adopt the id and update the URL without remounting.
+        setConv({ id: saved.conversationId, title: payload.text || "Image edit", mode });
+        window.history.replaceState(null, "", `/c/${saved.conversationId}`);
+      }
+      setTurns((t) => [
+        ...t,
+        {
+          id: saved.turnId,
+          text: payload.text,
+          attachments: payload.attachments,
+          artifactRefs: payload.refs,
+          costUsd: null,
+          createdAt: Date.now(),
+          ...rest,
+        },
+      ]);
+      if (fromDraft) setDraft(emptyDraft);
+      refreshList();
+    };
     try {
       const res = await api.chat({
         conversationId: conv?.id,
@@ -123,28 +151,14 @@ export function ChatApp() {
         attachmentIds: payload.attachments.map((a) => a.id),
         artifactRefs: payload.refs.map((r) => r.falArtifactId),
       });
-      if (!conv) {
-        // First message of a new chat: adopt the id and update the URL without remounting.
-        setConv({ id: res.conversationId, title: payload.text || "Image edit" });
-        window.history.replaceState(null, "", `/c/${res.conversationId}`);
-      }
-      const turn: TurnDTO = {
-        id: res.turnId,
-        status: "running",
-        text: payload.text,
-        attachments: payload.attachments,
-        artifactRefs: payload.refs,
-        responseId: res.responseId,
-        snapshot: res.snapshot,
-        errorMessage: null,
-        costUsd: null,
-        createdAt: Date.now(),
-      };
-      setTurns((t) => [...t, turn]);
+      addTurn(res, { status: "running", responseId: res.responseId, snapshot: res.snapshot, errorMessage: null });
       setActive({ turnId: res.turnId, responseId: res.responseId, status: "running" });
-      if (fromDraft) setDraft(emptyDraft);
-      refreshList();
     } catch (err) {
+      // The agent refused it, but the message is saved: show it in the thread with Retry.
+      if (err instanceof ApiError && err.saved) {
+        addTurn(err.saved, { status: "failed", responseId: null, snapshot: null, errorMessage: err.message });
+        return;
+      }
       setSendError({
         message: err instanceof ApiError ? err.message : "Couldn't reach the agent. Retry?",
         payload,
@@ -164,6 +178,9 @@ export function ChatApp() {
     setStopping(true);
     try {
       await api.cancel(active.responseId);
+      // The stream is closed while a question is open, so read the run again to see it stop.
+      const { turnId } = active;
+      setStops((s) => ({ ...s, [turnId]: (s[turnId] ?? 0) + 1 }));
     } catch (err) {
       setStopping(false);
       setSendError({ message: err instanceof ApiError ? err.message : "Couldn't stop it. Try again.", payload: { text: "", attachments: [], refs: [] } });
@@ -175,21 +192,13 @@ export function ChatApp() {
 
   const refFor = (artifact: AgentArtifact): ArtifactRefDTO => ({
     falArtifactId: artifact.id,
-    mediaType: artifact.media_type === "video" ? "video" : "image",
+    mediaType: artifactMedia(artifact) ?? "image",
     previewUrl: artifactFile(artifact) ? mediaUrl(artifact.id) : "",
   });
 
   const actions = {
     onEdit: (artifact: AgentArtifact) => {
       setDraft((d) => ({ ...d, refs: [refFor(artifact)] }));
-      composerRef.current?.focus();
-    },
-    onAnimate: (artifact: AgentArtifact) => {
-      setDraft((d) => ({
-        ...d,
-        refs: [refFor(artifact)],
-        text: d.text.trim() ? d.text : "Animate this image into a 5-second video",
-      }));
       composerRef.current?.focus();
     },
   };
@@ -236,11 +245,24 @@ export function ChatApp() {
     }
   }, [turns.length, conv?.id]);
 
-  const busy = running || sending;
+  // A chat belongs to the engine that made it; the other one can show it but not continue it.
+  const otherMode = !!(conv?.mode && mode && conv.mode !== mode);
+  const busy = running || sending || otherMode;
   const showEmpty = !routeId && turns.length === 0;
-  const editing = draft.refs.length > 0 && !/animate|video/i.test(draft.text);
+  const editing = draft.refs.length > 0;
 
-  const composer = (
+  const composer = otherMode ? (
+    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm">
+      <span className="flex-1 text-muted-foreground">
+        {conv?.mode === "mock"
+          ? "This chat was made in demo mode. Start a new chat to use the real agent."
+          : "This chat was made with the real agent. Start a new chat to use demo mode."}
+      </span>
+      <Button variant="primary" size="sm" onClick={() => router.push("/")}>
+        New chat
+      </Button>
+    </div>
+  ) : (
     <>
       {sendError ? (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-danger/40 bg-danger-soft/50 px-3 py-2 text-sm">
@@ -310,7 +332,7 @@ export function ChatApp() {
             }}
             onRename={async (id, title) => {
               await api.rename(id, title).catch(() => {});
-              if (conv?.id === id) setConv({ id, title });
+              if (conv?.id === id) setConv({ ...conv, title });
               refreshList();
             }}
             onDelete={async (id) => {
@@ -376,9 +398,10 @@ export function ChatApp() {
                       <TurnView
                         key={t.id}
                         turn={t}
-                        demo={mode === "mock"}
+                        demo={(conv?.mode ?? mode) === "mock"}
                         actions={actions}
                         busy={busy}
+                        refresh={stops[t.id] ?? 0}
                         onStatus={onStatus}
                         onRetry={retry}
                       />

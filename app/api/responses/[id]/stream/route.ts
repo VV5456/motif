@@ -1,7 +1,7 @@
 import { getGateway } from "@/lib/agent/gateway";
 import { MockNotFoundError } from "@/lib/agent/mock/runtime";
-import { ensureWatcher } from "@/lib/agent/watcher";
-import { getTurnByResponseId, setTurnStatus } from "@/lib/db/repository";
+import { ensureWatcher, recordArtifacts, whenSettled } from "@/lib/agent/watcher";
+import { getConversation, getTurnByResponseId, setTurnStatus } from "@/lib/db/repository";
 import { jsonError } from "@/lib/http";
 
 const HEARTBEAT_MS = 15_000;
@@ -38,16 +38,25 @@ export async function GET(request: Request, ctx: RouteContext<"/api/responses/[i
       // Finished or interrupted turns: replay what we stored and stop.
       if (turn.status !== "running" && turn.status !== "waiting") {
         if (turn.last_snapshot_json) event("snapshot", JSON.parse(turn.last_snapshot_json));
-        event("end", { status: turn.status });
+        event("end", { status: turn.status, error: turn.error_message, costUsd: turn.cost_usd });
+        return close();
+      }
+      // A live run opened in demo mode: it can't be followed here, but it isn't lost either.
+      if (getConversation(turn.conversation_id)?.mode !== getGateway().mode) {
+        if (turn.last_snapshot_json) event("snapshot", JSON.parse(turn.last_snapshot_json));
+        event("end", { status: "interrupted" });
         return close();
       }
 
       try {
         ensureWatcher(turn.id, id);
         for await (const snapshot of getGateway().stream(id, abort.signal)) {
+          recordArtifacts(turn.conversation_id, turn.id, snapshot);
           event("snapshot", snapshot);
         }
-        event("end", { status: "stopped" });
+        // Live cost can need one more call to fal after the run ends, so give it a moment.
+        await whenSettled(id, 5_000);
+        event("end", { status: "stopped", costUsd: getTurnByResponseId(id)?.cost_usd ?? null });
       } catch (err) {
         if (abort.signal.aborted) return close();
         if (err instanceof MockNotFoundError) {

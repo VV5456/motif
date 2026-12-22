@@ -3,7 +3,6 @@ import "server-only";
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveMode } from "../agent/gateway";
 
 export function dataDir(): string {
   // Runtime data, not source: tell the bundler not to trace it.
@@ -73,13 +72,12 @@ export function db(): DatabaseSync {
   conn.exec(SCHEMA);
   // Mock runs live in memory, so a restart loses them: mark them interrupted and let
   // the UI offer Retry. Live runs survive on fal and are resumed by reopening the stream.
-  if (resolveMode() === "mock") {
-    conn
-      .prepare(
-        "UPDATE turns SET status = 'interrupted' WHERE status IN ('running', 'waiting')",
-      )
-      .run();
-  }
+  conn
+    .prepare(
+      `UPDATE turns SET status = 'interrupted' WHERE status IN ('running', 'waiting')
+         AND conversation_id IN (SELECT id FROM conversations WHERE mode = 'mock')`,
+    )
+    .run();
   globalForDb.__db = conn;
   return conn;
 }

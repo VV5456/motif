@@ -16,16 +16,12 @@ const MEDIA = {
   bakeryStory: ["/mock/bakery-2.jpg", "/mock/bakery-1.jpg"],
   generic: ["/mock/generic-1.jpg", "/mock/generic-2.jpg"],
   edit: "/mock/beach-edit.jpg",
-  waves: "/mock/waves-sunset.mp4",
-  animated: "/mock/animated.mp4",
 };
 
-const IMAGE_MODEL = "FLUX.1 [dev]";
-const EDIT_MODEL = "FLUX.1 Kontext [pro]";
-const VIDEO_MODEL = "Kling 2.1 Standard";
-const IMAGE_COST = 0.025;
-const EDIT_COST = 0.04;
-const VIDEO_COST = 0.28;
+const IMAGE_MODEL = "FLUX.1 [schnell]";
+const EDIT_MODEL = "FLUX.3 Klein";
+const IMAGE_COST = 0.003;
+const EDIT_COST = 0.009;
 
 // ---- shared steps -----------------------------------------------------------
 
@@ -105,7 +101,7 @@ export function imageScenario(prompt: string): Scenario {
     const made = await generateImages(rt, urls);
     rt.push(
       textMessage(
-        "Here are **two variations**. Pick the one you like and use **Edit this** to refine it, or **Animate this** to turn it into a short video.",
+        "Here are **two variations**. Pick the one you like and use **Edit this** to refine it.",
       ),
     );
     rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: IMAGE_COST * made.length });
@@ -135,7 +131,7 @@ export function clarifyScenario(): Scenario {
           allow_text: false,
           options: [
             { id: "feed", label: "Feed post", description: "Square, 1:1" },
-            { id: "story", label: "Story or Reel", description: "Vertical, 9:16" },
+            { id: "story", label: "Story", description: "Vertical, 9:16" },
           ],
         },
         {
@@ -180,70 +176,15 @@ export function clarifyScenario(): Scenario {
   };
 }
 
-// ---- 3. video with approval ------------------------------------------------------------
+// ---- 3. video, audio or 3D: not supported yet ---------------------------------------------
 
-export function videoScenario(fromImage: boolean): Scenario {
+export function imagesOnlyScenario(): Scenario {
   return async (rt) => {
     rt.begin();
     await rt.wait(400);
-    await understand(rt, fromImage ? "Looking at your image" : "Understanding your request");
-    const plan = planMessage("Plan", [
-      fromImage ? "Use your image as the first frame" : "Write a cinematic shot description",
-      `Use ${VIDEO_MODEL}: smooth motion at a reasonable price`,
-      "Render a 5-second 720p clip",
-    ]);
-    rt.push(plan);
-    await rt.wait(700);
-    rt.update((r) => {
-      r.usage = { cost: { currency: "USD", estimated: VIDEO_COST } };
-    });
-    const decision = await rt.ask({
-      id: mockId("ir"),
-      type: "fal.input_request",
-      kind: "approval",
-      status: "pending",
-      prompt: `Make a 5-second 720p video with ${VIDEO_MODEL}. Videos take about a minute to render.`,
-      target: { item_id: plan.id, revision: 1 },
-      accepted_answers: ["approve", "reject"],
-    });
-    if (decision.kind === "approval" && decision.decision === "reject") {
-      rt.push(
-        textMessage(
-          "No problem. Nothing was generated and no credits were used. Tell me what to change, for example a shorter clip or a cheaper model.",
-        ),
-      );
-      rt.finish({ finalArtifactIds: [], costUsd: 0 });
-      return;
-    }
-    const op = operation("generation", "Generating video", 100);
-    rt.push(op);
-    const ticks = [8, 21, 37, 52, 68, 81, 93];
-    for (const pct of ticks) {
-      await rt.wait(1300);
-      rt.patch<AgentOperation>(op.id, (o) => {
-        o.progress = { completed: pct, total: 100, message: `Rendering · ${pct}%` };
-      });
-    }
-    await rt.wait(1200);
-    const art = mediaArtifact("video", fromImage ? MEDIA.animated : MEDIA.waves, op.id, {
-      model: VIDEO_MODEL,
-      duration_s: 5,
-    });
-    rt.update((r) => {
-      r.output.push(art);
-      const o = r.output.find((x) => x.id === op.id) as AgentOperation;
-      o.artifact_ids.push(art.id);
-      o.status = "completed";
-      o.progress = { completed: 100, total: 100, message: "Done" };
-    });
-    rt.push(
-      textMessage(
-        fromImage
-          ? "Your image is now a 5-second clip. Want different motion, like a slow zoom or a pan? Just say so."
-          : "Here's your 5-second clip. I can make a longer or vertical version if you need one.",
-      ),
-    );
-    rt.finish({ finalArtifactIds: [art.id], costUsd: VIDEO_COST });
+    await understand(rt);
+    rt.push(textMessage("I can only make still images for now. Want me to make this as an image instead?"));
+    rt.finish({ finalArtifactIds: [], costUsd: 0 });
   };
 }
 
@@ -266,7 +207,7 @@ export function editScenario(): Scenario {
     const made = await generateImages(rt, [MEDIA.edit], { label: "Editing your image", model: EDIT_MODEL });
     rt.push(
       textMessage(
-        "Done. Your original is on the left and the edit is on the right. Ask for another tweak, or **Animate this**.",
+        "Done. Your original is on the left and the edit is on the right. Ask for another tweak any time.",
       ),
     );
     rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: EDIT_COST });

@@ -1,18 +1,20 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- media comes from our own API; next/image adds nothing here */
-import { Clapperboard, Download, ImageOff, Pencil } from "lucide-react";
+import { Download, ImageOff, Pencil } from "lucide-react";
 import { useState } from "react";
 import type { AgentArtifact } from "@/lib/agent/types";
+import { artifactMedia } from "@/lib/agent/view";
 import { mediaUrl } from "@/lib/api-types";
 import { Button, cn } from "../ui";
 
 export interface ResultActions {
   onEdit: (artifact: AgentArtifact) => void;
-  onAnimate: (artifact: AgentArtifact) => void;
 }
 
-/** An image or video result with the obvious next steps: Download, Edit this, Animate this. */
+const MAX_RETRIES = 3;
+
+/** A result with the obvious next steps: Download and Edit this. Still plays videos in older chats. */
 export function MediaCard({
   artifact,
   actions,
@@ -24,9 +26,13 @@ export function MediaCard({
   disabled?: boolean;
   compact?: boolean;
 }) {
-  const [broken, setBroken] = useState(false);
-  const src = mediaUrl(artifact.id);
-  const isVideo = artifact.media_type === "video";
+  // A new result loads from fal until our copy is saved, so one failed load isn't final.
+  const [tries, setTries] = useState(0);
+  const broken = tries > MAX_RETRIES;
+  const file = mediaUrl(artifact.id);
+  const src = tries ? `${file}?retry=${tries}` : file;
+  const onError = () => setTimeout(() => setTries((n) => n + 1), 1500);
+  const isVideo = artifactMedia(artifact) === "video";
   const model = typeof artifact.metadata?.model === "string" ? artifact.metadata.model : null;
 
   return (
@@ -55,7 +61,7 @@ export function MediaCard({
             loop
             preload="metadata"
             className="max-h-[480px] w-full bg-black object-contain"
-            onError={() => setBroken(true)}
+            onError={onError}
           />
         ) : (
           <a href={src} target="_blank" rel="noreferrer" title="Open full size">
@@ -63,34 +69,30 @@ export function MediaCard({
               src={src}
               alt={model ? `Generated with ${model}` : "Generated image"}
               className="max-h-[480px] w-full object-contain"
-              onError={() => setBroken(true)}
+              onError={onError}
             />
           </a>
         )}
       </div>
       <figcaption className="flex flex-wrap items-center gap-0.5 border-t border-border px-1.5 py-1.5">
         <a
-          href={src}
+          href={file}
           download
           className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
         >
           <Download className="h-4 w-4" />
           Download
         </a>
-        <Button size="sm" variant="ghost" className="px-2" disabled={disabled || broken} onClick={() => actions.onEdit(artifact)}>
-          <Pencil className="h-4 w-4" />
-          Edit this
-        </Button>
         {!isVideo ? (
           <Button
             size="sm"
             variant="ghost"
             className="px-2"
             disabled={disabled || broken}
-            onClick={() => actions.onAnimate(artifact)}
+            onClick={() => actions.onEdit(artifact)}
           >
-            <Clapperboard className="h-4 w-4" />
-            Animate this
+            <Pencil className="h-4 w-4" />
+            Edit this
           </Button>
         ) : null}
       </figcaption>

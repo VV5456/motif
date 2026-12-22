@@ -4,6 +4,14 @@ import { Ban, Check, CircleAlert, Loader2 } from "lucide-react";
 import type { AgentOperation } from "@/lib/agent/types";
 import { cn } from "../ui";
 
+/** fal names a generation step after its model ("fal-ai/flux/schnell"); say what it's doing instead. */
+function stepLabel(op: AgentOperation): string {
+  if (!/^[\w.-]+(\/[\w.-]+)+$/.test(op.name)) return op.name;
+  const edit = /edit|kontext/.test(op.name);
+  if (op.status === "completed") return edit ? "Edited your image" : "Created your image";
+  return edit ? "Editing your image" : "Creating your image";
+}
+
 /** One agent step: name, status icon, and progress such as "1 of 2" when known. */
 export function StepRow({ op }: { op: AgentOperation }) {
   const p = op.progress;
@@ -24,7 +32,7 @@ export function StepRow({ op }: { op: AgentOperation }) {
               op.status === "failed" && "text-danger",
             )}
           >
-            {op.name}
+            {stepLabel(op)}
           </span>
           {running && progressText ? (
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{progressText}</span>

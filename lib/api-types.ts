@@ -61,6 +61,9 @@ export interface ChatResponseBody {
 export interface ApiErrorBody {
   error: string;
   code?: string;
+  /** Set when the failed turn was saved to a chat. */
+  conversationId?: string;
+  turnId?: string;
 }
 
 /** Media is always addressed through our API by a database id, never by path. */

@@ -1,6 +1,6 @@
 "use client";
 
-import { Clapperboard, Coffee, ImagePlus, Store } from "lucide-react";
+import { Coffee, Droplets, ImagePlus, Store } from "lucide-react";
 
 export interface Example {
   id: string;
@@ -25,10 +25,10 @@ export const EXAMPLES: Example[] = [
     prompt: "Make something for my bakery's Instagram",
   },
   {
-    id: "video",
-    icon: <Clapperboard className="h-4 w-4" />,
-    title: "Short video",
-    prompt: "A 5-second video of waves at sunset",
+    id: "waves",
+    icon: <Droplets className="h-4 w-4" />,
+    title: "Wide scene",
+    prompt: "A wide photo of ocean waves at sunset, warm golden light",
   },
   {
     id: "edit",
@@ -55,7 +55,7 @@ export function EmptyState({
         What do you want to make?
       </h1>
       <p className="mt-3 text-center text-muted-foreground">
-        Describe an image or video. I&apos;ll pick the model and ask only what matters.
+        Describe an image, or add a photo to change. I&apos;ll pick the model and ask only what matters.
       </p>
       <div className="mt-8">{children}</div>
       <div className="mt-5 grid gap-2 sm:grid-cols-2">

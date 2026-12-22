@@ -7,6 +7,12 @@ const BACKOFF_MS = [1000, 2000, 4000];
 
 export type StreamState = "idle" | "open" | "reconnecting" | "lost";
 
+export interface StreamEnd {
+  status: string;
+  error?: string | null;
+  costUsd?: number | null;
+}
+
 /**
  * Keeps the latest snapshot of one response. A snapshot only replaces the current one
  * if its fal.sequence_number is higher, so late or repeated events can't move the UI
@@ -16,9 +22,11 @@ export function useResponseStream(opts: {
   responseId: string | null;
   initial: AgentResponseView | null;
   active: boolean;
-  onEnd: (last: AgentResponseView | null, endStatus: string) => void;
+  /** Change this number to open the stream again, e.g. after Stop. */
+  refresh?: number;
+  onEnd: (last: AgentResponseView | null, end: StreamEnd) => void;
 }) {
-  const { responseId, active } = opts;
+  const { responseId, active, refresh } = opts;
   const [snapshot, setSnapshotState] = useState<AgentResponseView | null>(opts.initial);
   const [state, setState] = useState<StreamState>("idle");
   const [generation, setGeneration] = useState(0);
@@ -52,10 +60,10 @@ export function useResponseStream(opts: {
         accept(JSON.parse((e as MessageEvent).data));
       });
       source.addEventListener("end", (e) => {
-        const { status } = JSON.parse((e as MessageEvent).data) as { status: string };
+        const end = JSON.parse((e as MessageEvent).data) as StreamEnd;
         source?.close();
         setState("idle");
-        onEndRef.current(latest.current, status);
+        onEndRef.current(latest.current, end);
       });
       const retry = () => {
         source?.close();
@@ -76,7 +84,7 @@ export function useResponseStream(opts: {
       if (timer) clearTimeout(timer);
       source?.close();
     };
-  }, [responseId, active, generation, accept]);
+  }, [responseId, active, generation, refresh, accept]);
 
   return {
     snapshot,

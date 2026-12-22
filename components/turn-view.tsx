@@ -1,21 +1,29 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- previews come from our own API */
-import { AlertTriangle, Ban, Clapperboard, Link2, RotateCcw, Sparkles, WifiOff } from "lucide-react";
+import { AlertTriangle, Ban, ImageIcon, Link2, RotateCcw, Sparkles, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useResponseStream } from "@/hooks/use-response-stream";
 import type { AgentAnswer, AgentResponseView, TurnStatus } from "@/lib/agent/types";
-import { responseCostUsd, turnStatusFor } from "@/lib/agent/view";
+import { isTerminal, responseCostUsd, responseError, turnStatusFor } from "@/lib/agent/view";
 import type { TurnDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
 import { AgentOutput, type AnswerState } from "./agent-output";
 import type { ResultActions } from "./cards/media-card";
 import { Button, formatUsd } from "./ui";
 
-function statusOf(turn: TurnDTO, snapshot: AgentResponseView | null): TurnStatus {
-  if (turn.status === "interrupted") return "interrupted";
-  if (!snapshot) return turn.status;
-  return turnStatusFor(snapshot);
+interface Ended {
+  status: TurnStatus;
+  error: string | null;
+}
+
+/**
+ * The server can end a turn whose last snapshot still says "running": the app restarted,
+ * or fal rejected the stream. That stored status wins, so no spinner is left behind.
+ */
+function endedEarly(status: string, error: string | null, snapshot: AgentResponseView | null): Ended | null {
+  if (status !== "interrupted" && status !== "failed" && status !== "cancelled") return null;
+  return snapshot && isTerminal(snapshot) ? null : { status, error };
 }
 
 export function TurnView({
@@ -23,6 +31,7 @@ export function TurnView({
   demo,
   actions,
   busy,
+  refresh,
   onStatus,
   onRetry,
 }: {
@@ -30,24 +39,29 @@ export function TurnView({
   demo: boolean;
   actions: ResultActions;
   busy: boolean;
+  /** Changes when the run must be read again, e.g. after Stop. */
+  refresh: number;
   onStatus: (turnId: string, status: TurnStatus, responseId: string | null) => void;
   onRetry: (turn: TurnDTO) => void;
 }) {
-  const [interrupted, setInterrupted] = useState(turn.status === "interrupted");
+  const [ended, setEnded] = useState(() => endedEarly(turn.status, turn.errorMessage, turn.snapshot));
+  const [settledCost, setSettledCost] = useState(turn.costUsd);
   const [answerState, setAnswerState] = useState<AnswerState>({ pendingId: null, error: null });
 
-  const initialStatus = statusOf(turn, turn.snapshot);
+  const initialStatus = turn.snapshot ? turnStatusFor(turn.snapshot) : turn.status;
   const { snapshot, state, setSnapshot, reopen } = useResponseStream({
     responseId: turn.responseId,
     initial: turn.snapshot,
     // Stream whenever the turn might still change. A waiting turn re-streams after answering.
-    active: !interrupted && (initialStatus === "running" || initialStatus === "waiting"),
-    onEnd: (_last, endStatus) => {
-      if (endStatus === "interrupted") setInterrupted(true);
+    active: !ended && (initialStatus === "running" || initialStatus === "waiting"),
+    refresh,
+    onEnd: (last, end) => {
+      setEnded(endedEarly(end.status, end.error ?? null, last));
+      if (end.costUsd != null) setSettledCost(end.costUsd);
     },
   });
 
-  const status: TurnStatus = interrupted ? "interrupted" : statusOf(turn, snapshot);
+  const status: TurnStatus = ended?.status ?? (snapshot ? turnStatusFor(snapshot) : turn.status);
 
   // Tell the chat which turn is active, so the composer can swap Send for Stop.
   const reported = useRef<string>("");
@@ -80,9 +94,8 @@ export function TurnView({
       .map((a) => ({ src: a.previewUrl, kind: "image" as const })),
     ...turn.artifactRefs.map((r) => ({ src: r.previewUrl, kind: r.mediaType })),
   ];
-  const isAnimate = turn.artifactRefs.length > 0 && /animate|video|clip/i.test(turn.text);
-  const cost = turn.costUsd ?? (snapshot && snapshot.status !== "in_progress" ? responseCostUsd(snapshot) : null);
-  const errorMessage = snapshot?.error?.message ?? turn.errorMessage;
+  const cost = settledCost ?? (snapshot && snapshot.status !== "in_progress" ? responseCostUsd(snapshot) : null);
+  const errorMessage = ended?.error ?? (snapshot && responseError(snapshot)) ?? turn.errorMessage;
 
   return (
     <div className="space-y-4">
@@ -100,11 +113,13 @@ export function TurnView({
               actions={actions}
               answerState={answerState}
               onAnswer={answer}
-              originals={isAnimate ? [] : originals}
+              originals={originals}
               busy={busy}
-              live={status !== "interrupted"}
+              live={!ended}
             />
           ) : null}
+
+          {status === "running" && state !== "lost" ? <Elapsed since={turn.createdAt} /> : null}
 
           {state === "reconnecting" ? (
             <Notice icon={<WifiOff className="h-4 w-4" />}>Connection dropped. Reconnecting…</Notice>
@@ -164,6 +179,23 @@ export function TurnView({
   );
 }
 
+/** Time since the request was sent, so a slow run never looks stuck. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(since);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const s = Math.max(0, Math.round((now - since) / 1000));
+  if (s < 2) return null;
+  return (
+    <p className="text-xs tabular-nums text-muted-foreground">
+      {s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}
+      {s >= 45 ? " · taking longer than usual. You can wait or press Stop." : null}
+    </p>
+  );
+}
+
 function UserBubble({ turn }: { turn: TurnDTO }) {
   const hasMedia = turn.attachments.length > 0 || turn.artifactRefs.length > 0;
   return (
@@ -190,7 +222,7 @@ function UserBubble({ turn }: { turn: TurnDTO }) {
                 <img src={r.previewUrl} alt="Earlier result" className="h-20 w-20 rounded-lg border border-border object-cover" />
               )}
               <span className="absolute bottom-1 left-1 inline-flex items-center gap-1 rounded bg-black/60 px-1 text-[10px] text-white">
-                <Clapperboard className="h-2.5 w-2.5" /> result
+                <ImageIcon className="h-2.5 w-2.5" /> result
               </span>
             </div>
           ))}

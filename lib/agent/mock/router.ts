@@ -4,13 +4,13 @@ import {
   editScenario,
   failScenario,
   imageScenario,
-  videoScenario,
+  imagesOnlyScenario,
 } from "./scenarios";
 import type { Scenario } from "./runtime";
 
-export type ScenarioName = "image" | "clarify" | "video" | "edit" | "fail";
+export type ScenarioName = "image" | "clarify" | "images-only" | "edit" | "fail";
 
-const VIDEO_WORDS = /\b(video|videos|animate|animated|animation|clip|reel|motion|movie)\b/i;
+const VIDEO_WORDS = /\b(videos?|animate[ds]?|animation)\b/i;
 const VAGUE_WORDS =
   /\b(something|anything|some ideas?|not sure|surprise me|for my (brand|business|shop|store|bakery|cafe|page|company)|my \w+'s (instagram|feed|page))\b/i;
 
@@ -29,8 +29,7 @@ export function describeRequest(req: AgentRequest) {
 }
 
 /**
- * Router order (agreed with product): fail → video words → attachment/artifact → vague → image.
- * Video beats edit so "Animate this" on a result goes to the approval + video flow.
+ * Router order: fail → video words → attachment/artifact → vague → image.
  * `retryOfFailure` lets Retry succeed after a scripted failure, so the demo isn't a dead end.
  */
 export function routeScenario(
@@ -41,7 +40,7 @@ export function routeScenario(
   if (/\bfail\b/i.test(text) && !opts.retryOfFailure) {
     return { name: "fail", scenario: failScenario() };
   }
-  if (VIDEO_WORDS.test(text)) return { name: "video", scenario: videoScenario(hasImageInput) };
+  if (VIDEO_WORDS.test(text)) return { name: "images-only", scenario: imagesOnlyScenario() };
   if (hasImageInput) return { name: "edit", scenario: editScenario() };
   if (VAGUE_WORDS.test(text)) return { name: "clarify", scenario: clarifyScenario() };
   return { name: "image", scenario: imageScenario(text) };

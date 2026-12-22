@@ -1,6 +1,7 @@
 // Browser-side calls to our own API. The browser never talks to fal.
 import type { AgentAnswer, AgentMode, AgentResponseView } from "./agent/types";
 import type {
+  ApiErrorBody,
   AttachmentDTO,
   ChatRequestBody,
   ChatResponseBody,
@@ -13,6 +14,8 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    /** Set when the server saved the failed message to a chat. */
+    readonly saved?: { conversationId: string; turnId: string },
   ) {
     super(message);
   }
@@ -27,7 +30,13 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status, body.code);
+    const { error, code, conversationId, turnId } = body as Partial<ApiErrorBody>;
+    throw new ApiError(
+      error ?? `Request failed (${res.status})`,
+      res.status,
+      code,
+      conversationId && turnId ? { conversationId, turnId } : undefined,
+    );
   }
   return body as T;
 }

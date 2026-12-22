@@ -1,5 +1,6 @@
 import "server-only";
 import type { AgentMode, AgentRequest, AgentResponseView, TurnStatus } from "../agent/types";
+import { responseError } from "../agent/view";
 import {
   mediaUrl,
   type ArtifactRefDTO,
@@ -194,7 +195,7 @@ export function saveTurnSnapshot(
       JSON.stringify(snapshot),
       status,
       costUsd ?? null,
-      snapshot.error?.message ?? null,
+      responseError(snapshot),
       turnId,
       snapshot.fal.sequence_number,
     );

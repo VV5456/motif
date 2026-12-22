@@ -45,6 +45,6 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
     ensureWatcher(turn.id, id);
     return Response.json({ snapshot });
   } catch (err) {
-    return agentErrorResponse(err);
+    return agentErrorResponse(err, { answering: true });
   }
 }

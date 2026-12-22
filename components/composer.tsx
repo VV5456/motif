@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- local previews and our own API */
-import { ArrowUp, Clapperboard, Link2, Loader2, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, ImageIcon, Link2, Loader2, Paperclip, Square, X } from "lucide-react";
 import { forwardRef, useImperativeHandle, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { ArtifactRefDTO, AttachmentDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
@@ -12,7 +12,6 @@ export interface PendingAttachment {
   status: "uploading" | "ready" | "error";
   name: string;
   localPreview: string | null;
-  isVideo: boolean;
   dto?: AttachmentDTO;
   error?: string;
 }
@@ -73,18 +72,17 @@ export const Composer = forwardRef<
 
   const addFiles = (files: File[]) => {
     for (const file of files) {
-      const isMedia = file.type.startsWith("image/") || file.type.startsWith("video/");
+      const isImage = file.type.startsWith("image/");
       const key = crypto.randomUUID();
       const item: PendingAttachment = {
         key,
-        status: isMedia ? "uploading" : "error",
+        status: isImage ? "uploading" : "error",
         name: file.name,
-        localPreview: isMedia ? URL.createObjectURL(file) : null,
-        isVideo: file.type.startsWith("video/"),
-        error: isMedia ? undefined : "Only images and videos",
+        localPreview: isImage ? URL.createObjectURL(file) : null,
+        error: isImage ? undefined : "Only images",
       };
       setDraft((d) => ({ ...d, attachments: [...d.attachments, item] }));
-      if (!isMedia) continue;
+      if (!isImage) continue;
       api
         .uploadFile(file)
         .then((dto) => update(key, { status: "ready", dto }))
@@ -100,7 +98,7 @@ export const Composer = forwardRef<
       ...d,
       attachments: [
         ...d.attachments,
-        { key, status: "uploading", name: url, localPreview: null, isVideo: false },
+        { key, status: "uploading", name: url, localPreview: null },
       ],
     }));
     api
@@ -139,7 +137,7 @@ export const Composer = forwardRef<
             <Chip
               key={r.falArtifactId}
               label="Earlier result"
-              icon={<Clapperboard className="h-3.5 w-3.5" />}
+              icon={<ImageIcon className="h-3.5 w-3.5" />}
               preview={r.previewUrl}
               isVideo={r.mediaType === "video"}
               onRemove={() =>
@@ -152,7 +150,6 @@ export const Composer = forwardRef<
               key={a.key}
               label={a.error ?? a.name}
               preview={a.localPreview ?? (a.dto?.kind !== "url" ? a.dto?.previewUrl : null) ?? null}
-              isVideo={a.isVideo}
               icon={a.dto?.kind === "url" || (!a.localPreview && !a.dto) ? <Link2 className="h-3.5 w-3.5" /> : null}
               uploading={a.status === "uploading"}
               error={a.status === "error"}
@@ -186,7 +183,7 @@ export const Composer = forwardRef<
             addUrl(text);
           }
         }}
-        placeholder={placeholder ?? "Describe an image or video… (paste a photo or link to use it)"}
+        placeholder={placeholder ?? "Describe an image… (paste a photo or link to use it)"}
         className="field-sizing-content block max-h-48 min-h-[52px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] outline-none placeholder:text-muted-foreground"
       />
       <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
@@ -194,7 +191,7 @@ export const Composer = forwardRef<
           <input
             ref={fileRef}
             type="file"
-            accept="image/*,video/*"
+            accept="image/*"
             multiple
             hidden
             onChange={(e) => {
@@ -202,7 +199,7 @@ export const Composer = forwardRef<
               e.target.value = "";
             }}
           />
-          <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()} title="Attach a photo or video">
+          <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()} title="Attach a photo">
             <Paperclip className="h-4 w-4" />
             <span className="hidden sm:inline">Attach</span>
           </Button>

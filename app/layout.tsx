@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Studio Agent: describe it, get it made",
   description:
-    "Describe an image or video. The agent picks the model, asks only what matters, and makes it.",
+    "Describe an image. The agent picks the model, asks only what matters, and makes it.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

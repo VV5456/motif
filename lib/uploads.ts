@@ -20,8 +20,7 @@ const maxBytes = () => Number(process.env.MAX_UPLOAD_MB ?? "50") * 1024 * 1024;
 /** Saves a file locally; in live mode also uploads it to fal storage for a public URL. */
 export async function saveFileUpload(file: File): Promise<AttachmentDTO> {
   const mime = file.type || "application/octet-stream";
-  const kind = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : null;
-  if (!kind) throw new UploadError("Only images and videos can be attached.");
+  if (!mime.startsWith("image/")) throw new UploadError("Only images can be attached.");
   if (file.size > maxBytes()) {
     throw new UploadError(`That file is over ${process.env.MAX_UPLOAD_MB ?? 50} MB. Try a smaller one.`);
   }
@@ -40,7 +39,7 @@ export async function saveFileUpload(file: File): Promise<AttachmentDTO> {
 
   createAttachment({
     id,
-    kind,
+    kind: "image",
     local_path: relative,
     public_url: publicUrl,
     mime_type: mime,
@@ -62,11 +61,8 @@ export function saveUrlUpload(raw: string): AttachmentDTO {
   }
   const id = `att_${crypto.randomUUID().replace(/-/g, "")}`;
   const lower = url.pathname.toLowerCase();
-  const mime = /\.(mp4|webm|mov)$/.test(lower)
-    ? "video/mp4"
-    : /\.(png|jpe?g|webp|gif|avif)$/.test(lower)
-      ? "image/*"
-      : null;
+  if (/\.(mp4|webm|mov)$/.test(lower)) throw new UploadError("Only images can be attached.");
+  const mime = /\.(png|jpe?g|webp|gif|avif)$/.test(lower) ? "image/*" : null;
   createAttachment({
     id,
     kind: "url",
