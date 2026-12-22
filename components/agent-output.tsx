@@ -22,6 +22,24 @@ type Group =
   | { kind: "media"; key: string; artifacts: AgentArtifact[] }
   | { kind: "item"; key: string; item: AgentOutputItem };
 
+/**
+ * fal lists results after all the text, however early they finished, while the text says
+ * "ready above". Put each result right after the step that made it.
+ */
+function resultsByStep(output: AgentOutputItem[]): AgentOutputItem[] {
+  const steps = new Set(output.filter((i) => i.type === "fal.operation").map((i) => i.id));
+  const made = new Map<string, AgentArtifact[]>();
+  const rest: AgentOutputItem[] = [];
+  for (const item of output) {
+    if (item.type === "fal.artifact" && item.produced_by && steps.has(item.produced_by)) {
+      made.set(item.produced_by, [...(made.get(item.produced_by) ?? []), item]);
+    } else {
+      rest.push(item);
+    }
+  }
+  return rest.flatMap((item) => [item, ...(made.get(item.id) ?? [])]);
+}
+
 /** Consecutive steps share one box and consecutive results share one grid. */
 function group(output: AgentOutputItem[]): Group[] {
   const groups: Group[] = [];
@@ -75,7 +93,7 @@ export function AgentOutput({
 
   return (
     <div className="space-y-3">
-      {group(snapshot.output).map((g) => {
+      {group(resultsByStep(snapshot.output)).map((g) => {
         if (g.kind === "steps") {
           return (
             <div key={g.key} className="rounded-xl border border-border bg-surface/60 px-3 py-1.5">
