@@ -10,6 +10,7 @@ import {
   getArtifactByFalId,
   getAttachment,
   getConversation,
+  hasImages,
   linkAttachments,
   setFalConversationId,
   setTurnStarted,
@@ -23,13 +24,14 @@ const Body = z.object({
   text: z.string().max(4000).default(""),
   attachmentIds: z.array(z.string()).max(8).default([]),
   artifactRefs: z.array(z.string()).max(4).default([]),
+  refMode: z.enum(["edit", "reference"]).default("edit"),
 });
 
 /** Starts an agent response for a conversation and returns its id and first snapshot. */
 export async function POST(request: Request) {
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("Invalid request.", 400);
-  const { text, attachmentIds, artifactRefs } = parsed.data;
+  const { text, attachmentIds, artifactRefs, refMode } = parsed.data;
   if (!text.trim() && attachmentIds.length === 0 && artifactRefs.length === 0) {
     return jsonError("Describe what you want to make.", 400);
   }
@@ -70,6 +72,9 @@ export async function POST(request: Request) {
   for (const falId of artifactRefs) {
     const art = getArtifactByFalId(falId);
     if (!art) return jsonError("That earlier result is no longer available.", 400);
+    if (art.conversation_id !== existing?.id) {
+      return jsonError("That image is from another chat. Download it and attach it here instead.", 400);
+    }
     content.push({ type: "fal.input_artifact", artifact_id: falId });
     refs.push({ falArtifactId: falId, mediaType: art.media_type });
   }
@@ -89,12 +94,16 @@ export async function POST(request: Request) {
     id: turnId,
     conversationId,
     idempotencyKey,
-    input: { text: text.trim(), attachmentIds, artifactRefs: refs, request: agentRequest },
+    input: { text: text.trim(), attachmentIds, artifactRefs: refs, refMode, request: agentRequest },
   });
   linkAttachments(attachmentIds, turnId);
 
   try {
-    const snapshot = await gateway.start(agentRequest, { idempotencyKey });
+    const snapshot = await gateway.start(agentRequest, {
+      idempotencyKey,
+      hasEarlierImages: !!existing && hasImages(existing.id),
+      refMode: refs.length > 0 ? refMode : null,
+    });
     setTurnStarted(turnId, snapshot.id, snapshot);
     setFalConversationId(conversationId, snapshot.fal.conversation_id);
     ensureWatcher(turnId, snapshot.id);

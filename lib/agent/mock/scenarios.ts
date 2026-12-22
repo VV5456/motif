@@ -19,9 +19,9 @@ const MEDIA = {
 };
 
 const IMAGE_MODEL = "FLUX.1 [schnell]";
-const EDIT_MODEL = "FLUX.3 Klein";
+const EDIT_MODEL = "Nano Banana 2.1";
 const IMAGE_COST = 0.003;
-const EDIT_COST = 0.009;
+const EDIT_COST = 0.045;
 
 // ---- shared steps -----------------------------------------------------------
 
@@ -83,29 +83,35 @@ async function generateImages(
 // ---- 1. clear image request ------------------------------------------------------------
 
 export function imageScenario(prompt: string): Scenario {
-  const product = /\bmug|coffee|ceramic|product/i.test(prompt);
-  const urls = product ? MEDIA.mug : MEDIA.generic;
   return async (rt) => {
     rt.begin();
     await rt.wait(400);
     await understand(rt);
-    rt.push(
-      planMessage("Plan", [
-        "Expand your request into a detailed prompt",
-        `Use ${IMAGE_MODEL}: ${product ? "fast and great at product shots" : "fast, detailed and good value"}`,
-        "Generate 2 variations so you can pick",
-      ]),
-    );
-    await rt.wait(600);
-    await chooseModel(rt, IMAGE_MODEL);
-    const made = await generateImages(rt, urls);
-    rt.push(
-      textMessage(
-        "Here are **two variations**. Pick the one you like and use **Edit this** to refine it.",
-      ),
-    );
-    rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: IMAGE_COST * made.length });
+    await makeImages(rt, prompt);
   };
+}
+
+const isProduct = (prompt: string) => /\bmug|coffee|ceramic|product/i.test(prompt);
+
+async function makeImages(rt: ScenarioRuntime, prompt: string) {
+  const product = isProduct(prompt);
+  const urls = product ? MEDIA.mug : MEDIA.generic;
+  rt.push(
+    planMessage("Plan", [
+      "Expand your request into a detailed prompt",
+      `Use ${IMAGE_MODEL}: ${product ? "fast and great at product shots" : "fast, detailed and good value"}`,
+      "Generate 2 variations so you can pick",
+    ]),
+  );
+  await rt.wait(600);
+  await chooseModel(rt, IMAGE_MODEL);
+  const made = await generateImages(rt, urls);
+  rt.push(
+    textMessage(
+      "Here are **two variations**. Pick the one you like and use **Edit this** to refine it.",
+    ),
+  );
+  rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: IMAGE_COST * made.length });
 }
 
 // ---- 2. vague request -> clarification -> images ----------------------------------------
@@ -190,31 +196,115 @@ export function imagesOnlyScenario(): Scenario {
 
 // ---- 4. edit an attachment or an earlier result -----------------------------------------
 
-export function editScenario(): Scenario {
+/** `earlier`: the message changes a result from this chat that wasn't picked by hand. */
+export function editScenario({ earlier = false } = {}): Scenario {
   return async (rt) => {
     rt.begin();
     await rt.wait(400);
-    await understand(rt, "Looking at your image");
-    rt.push(
-      planMessage("Plan", [
-        "Separate the subject from the background",
-        `Use ${EDIT_MODEL} to place it in the new scene`,
-        "Match lighting and shadows",
-      ]),
-    );
-    await rt.wait(500);
+    await understand(rt, earlier ? "Finding the image you mean" : "Looking at your image");
+    await makeEdit(rt, earlier);
+  };
+}
+
+async function makeEdit(rt: ScenarioRuntime, earlier: boolean) {
+  rt.push(
+    planMessage("Plan", [
+      earlier ? "Start from your latest image" : "Start from the image you gave me",
+      `Use ${EDIT_MODEL} to make the change`,
+      "Keep everything else the same",
+    ]),
+  );
+  await rt.wait(500);
+  await chooseModel(rt, EDIT_MODEL);
+  const made = await generateImages(rt, [MEDIA.edit], { label: "Editing your image", model: EDIT_MODEL });
+  rt.push(
+    textMessage(
+      earlier
+        ? "Done. I changed your latest image rather than starting over. Ask for another tweak any time."
+        : "Done. Your original is on the left and the edit is on the right. Ask for another tweak any time.",
+    ),
+  );
+  rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: EDIT_COST });
+}
+
+// ---- 5. a new image guided by earlier results ---------------------------------------------
+
+export function referenceScenario(): Scenario {
+  return async (rt) => {
+    rt.begin();
+    await rt.wait(400);
+    await understand(rt, "Studying your references");
     await chooseModel(rt, EDIT_MODEL);
-    const made = await generateImages(rt, [MEDIA.edit], { label: "Editing your image", model: EDIT_MODEL });
-    rt.push(
-      textMessage(
-        "Done. Your original is on the left and the edit is on the right. Ask for another tweak any time.",
-      ),
-    );
+    const made = await generateImages(rt, [MEDIA.generic[1]], {
+      label: "Making a new image from your references",
+      model: EDIT_MODEL,
+    });
+    rt.push(textMessage("Here is a new image guided by your references. The originals are unchanged."));
     rt.finish({ finalArtifactIds: made.map((a) => a.id), costUsd: EDIT_COST });
   };
 }
 
-// ---- 5. a step fails -------------------------------------------------------------------
+// ---- 6. several connected pieces, each building on the last ---------------------------------
+
+export function seriesScenario(prompt: string): Scenario {
+  const [hero, match] = isProduct(prompt) ? MEDIA.mug : MEDIA.generic;
+  return async (rt) => {
+    rt.begin();
+    await rt.wait(400);
+    await understand(rt, "Breaking your request into steps");
+    rt.push(
+      planMessage("Plan", [
+        `Make the main image with ${IMAGE_MODEL}`,
+        `Use it as the reference for a matching version with ${EDIT_MODEL}`,
+      ]),
+    );
+    await rt.wait(600);
+    const first = await generateImages(rt, [hero], { label: "Step 1 of 2: main image" });
+    const second = await generateImages(rt, [match], {
+      label: "Step 2 of 2: matching version",
+      model: EDIT_MODEL,
+    });
+    rt.push(textMessage("Both pieces are ready. The second was made from the first, so they match."));
+    rt.finish({
+      finalArtifactIds: [...first, ...second].map((a) => a.id),
+      costUsd: IMAGE_COST + EDIT_COST,
+    });
+  };
+}
+
+// ---- 7. a follow-up that could be an edit or a new image --------------------------------------
+
+export function unclearFollowUpScenario(prompt: string): Scenario {
+  return async (rt) => {
+    rt.begin();
+    await rt.wait(400);
+    const id = mockId("q");
+    const answer = await rt.ask({
+      id: mockId("ir"),
+      type: "fal.input_request",
+      kind: "clarification",
+      status: "pending",
+      prompt: "Just checking before I make anything:",
+      questions: [
+        {
+          id,
+          text: `Is "${prompt}" a change to your latest image, or a new one?`,
+          multiple: false,
+          allow_text: false,
+          options: [
+            { id: "edit", label: "Change my latest image" },
+            { id: "new", label: "Make a new image" },
+          ],
+        },
+      ],
+    });
+    const choice = answer.kind === "answers" ? answer.answers[0]?.selected_option_ids[0] : "new";
+    if (choice === "edit") await makeEdit(rt, true);
+    else await makeImages(rt, prompt);
+  };
+}
+
+// ---- 8. a step fails -------------------------------------------------------------------
 
 export function failScenario(): Scenario {
   return async (rt) => {

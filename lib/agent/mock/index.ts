@@ -1,4 +1,4 @@
-import type { AgentGateway } from "../gateway";
+import type { AgentGateway, TurnContext } from "../gateway";
 import type { AgentAnswer, AgentRequest, AgentResponse, AgentResponseView } from "../types";
 import { isStopped, toView } from "../view";
 import { describeRequest, routeScenario } from "./router";
@@ -16,7 +16,10 @@ export class MockAgent implements AgentGateway {
   /** conversation + text pairs that already failed once, so Retry succeeds. */
   private readonly failedOnce = new Set<string>();
 
-  async start(req: AgentRequest, opts: { idempotencyKey: string }): Promise<AgentResponseView> {
+  async start(
+    req: AgentRequest,
+    opts: { idempotencyKey: string } & TurnContext,
+  ): Promise<AgentResponseView> {
     const existing = this.byIdempotencyKey.get(opts.idempotencyKey);
     if (existing) return toView(this.get(existing).response);
 
@@ -25,6 +28,8 @@ export class MockAgent implements AgentGateway {
     const failKey = `${conversationId}::${text.toLowerCase()}`;
     const { name, scenario } = routeScenario(req, {
       retryOfFailure: this.failedOnce.has(failKey),
+      hasEarlierImages: opts.hasEarlierImages,
+      refMode: opts.refMode,
     });
     if (name === "fail") this.failedOnce.add(failKey);
 

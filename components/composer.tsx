@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- local previews and our own API */
 import { ArrowUp, ImageIcon, Link2, Loader2, Paperclip, Square, X } from "lucide-react";
 import { forwardRef, useImperativeHandle, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import type { RefMode } from "@/lib/agent/types";
 import type { ArtifactRefDTO, AttachmentDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
 import { Button, cn } from "./ui";
@@ -20,9 +21,10 @@ export interface Draft {
   text: string;
   attachments: PendingAttachment[];
   refs: ArtifactRefDTO[];
+  refMode: RefMode;
 }
 
-export const emptyDraft: Draft = { text: "", attachments: [], refs: [] };
+export const emptyDraft: Draft = { text: "", attachments: [], refs: [], refMode: "edit" };
 
 export interface ComposerHandle {
   focus: () => void;
@@ -136,7 +138,7 @@ export const Composer = forwardRef<
           {draft.refs.map((r) => (
             <Chip
               key={r.falArtifactId}
-              label="Earlier result"
+              label={draft.refMode === "edit" ? "Editing this" : "Reference"}
               icon={<ImageIcon className="h-3.5 w-3.5" />}
               preview={r.previewUrl}
               isVideo={r.mediaType === "video"}

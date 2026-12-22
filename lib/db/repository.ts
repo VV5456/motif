@@ -1,5 +1,5 @@
 import "server-only";
-import type { AgentMode, AgentRequest, AgentResponseView, TurnStatus } from "../agent/types";
+import type { AgentMode, AgentRequest, AgentResponseView, RefMode, TurnStatus } from "../agent/types";
 import { responseError } from "../agent/view";
 import {
   mediaUrl,
@@ -64,6 +64,8 @@ export interface TurnInput {
   text: string;
   attachmentIds: string[];
   artifactRefs: { falArtifactId: string; mediaType: "image" | "video" }[];
+  /** Missing in chats from before references existed; those were all edits. */
+  refMode?: RefMode;
   request: AgentRequest;
 }
 
@@ -266,6 +268,12 @@ export function setArtifactLocalPath(falArtifactId: string, localPath: string) {
     .run(localPath, falArtifactId);
 }
 
+export function hasImages(conversationId: string): boolean {
+  return !!db()
+    .prepare("SELECT 1 FROM artifacts WHERE conversation_id = ? AND media_type = 'image' LIMIT 1")
+    .get(conversationId);
+}
+
 export function getArtifactByFalId(falArtifactId: string): ArtifactRow | undefined {
   return db().prepare("SELECT * FROM artifacts WHERE fal_artifact_id = ?").get(falArtifactId) as
     | ArtifactRow
@@ -291,6 +299,7 @@ export function turnDTO(row: TurnRow): TurnDTO {
     text: input.text,
     attachments,
     artifactRefs,
+    refMode: input.refMode ?? "edit",
     responseId: row.response_id,
     snapshot: row.last_snapshot_json ? JSON.parse(row.last_snapshot_json) : null,
     errorMessage: row.error_message,

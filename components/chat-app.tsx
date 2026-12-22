@@ -3,7 +3,7 @@
 import { Menu, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { AgentArtifact, AgentMode, TurnStatus } from "@/lib/agent/types";
+import type { AgentArtifact, AgentMode, RefMode, TurnStatus } from "@/lib/agent/types";
 import { artifactFile, artifactMedia } from "@/lib/agent/view";
 import {
   mediaUrl,
@@ -24,7 +24,11 @@ interface Payload {
   text: string;
   attachments: AttachmentDTO[];
   refs: ArtifactRefDTO[];
+  refMode: RefMode;
 }
+
+/** The API takes at most this many earlier results per message. */
+const MAX_REFS = 4;
 
 function idFromPath(pathname: string): string | null {
   const m = pathname.match(/^\/c\/([^/]+)/);
@@ -76,6 +80,8 @@ export function ChatApp() {
       setStopping(false);
       setSendError(null);
       setDrawer(false);
+      // Picked results belong to the chat we're leaving.
+      setDraft((d) => (d.refs.length ? { ...d, refs: [] } : d));
       setConv(null);
       setTurns([]);
       setConvState(routeId ? "loading" : "idle");
@@ -136,6 +142,7 @@ export function ChatApp() {
           text: payload.text,
           attachments: payload.attachments,
           artifactRefs: payload.refs,
+          refMode: payload.refMode,
           costUsd: null,
           createdAt: Date.now(),
           ...rest,
@@ -150,6 +157,7 @@ export function ChatApp() {
         text: payload.text,
         attachmentIds: payload.attachments.map((a) => a.id),
         artifactRefs: payload.refs.map((r) => r.falArtifactId),
+        refMode: payload.refMode,
       });
       addTurn(res, { status: "running", responseId: res.responseId, snapshot: res.snapshot, errorMessage: null });
       setActive({ turnId: res.turnId, responseId: res.responseId, status: "running" });
@@ -170,7 +178,7 @@ export function ChatApp() {
 
   const sendDraft = () => {
     const ready = draft.attachments.filter((a) => a.status === "ready" && a.dto).map((a) => a.dto!);
-    void send({ text: draft.text.trim(), attachments: ready, refs: draft.refs }, true);
+    void send({ text: draft.text.trim(), attachments: ready, refs: draft.refs, refMode: draft.refMode }, true);
   };
 
   const stop = async () => {
@@ -183,12 +191,15 @@ export function ChatApp() {
       setStops((s) => ({ ...s, [turnId]: (s[turnId] ?? 0) + 1 }));
     } catch (err) {
       setStopping(false);
-      setSendError({ message: err instanceof ApiError ? err.message : "Couldn't stop it. Try again.", payload: { text: "", attachments: [], refs: [] } });
+      setSendError({ message: err instanceof ApiError ? err.message : "Couldn't stop it. Try again.", payload: { text: "", attachments: [], refs: [], refMode: "edit" } });
     }
   };
 
   const retry = (turn: TurnDTO) =>
-    void send({ text: turn.text, attachments: turn.attachments, refs: turn.artifactRefs }, false);
+    void send(
+      { text: turn.text, attachments: turn.attachments, refs: turn.artifactRefs, refMode: turn.refMode },
+      false,
+    );
 
   const refFor = (artifact: AgentArtifact): ArtifactRefDTO => ({
     falArtifactId: artifact.id,
@@ -198,14 +209,22 @@ export function ChatApp() {
 
   const actions = {
     onEdit: (artifact: AgentArtifact) => {
-      setDraft((d) => ({ ...d, refs: [refFor(artifact)] }));
+      setDraft((d) => ({ ...d, refs: [refFor(artifact)], refMode: "edit" }));
+      composerRef.current?.focus();
+    },
+    onReference: (artifact: AgentArtifact) => {
+      setDraft((d) => {
+        // Picking a reference after "Edit this" starts over: the two mean different things.
+        const kept = d.refMode === "reference" ? d.refs.filter((r) => r.falArtifactId !== artifact.id) : [];
+        return { ...d, refs: [...kept, refFor(artifact)].slice(-MAX_REFS), refMode: "reference" };
+      });
       composerRef.current?.focus();
     },
   };
 
   const runExample = async (example: Example) => {
     if (!example.attachSample) {
-      void send({ text: example.prompt, attachments: [], refs: [] }, false);
+      void send({ text: example.prompt, attachments: [], refs: [], refMode: "edit" }, false);
       return;
     }
     setSending(true);
@@ -213,12 +232,12 @@ export function ChatApp() {
       const blob = await (await fetch("/mock/sample-input.jpg")).blob();
       const file = new File([blob], "sample-photo.jpg", { type: "image/jpeg" });
       const dto = await api.uploadFile(file);
-      await send({ text: example.prompt, attachments: [dto], refs: [] }, false);
+      await send({ text: example.prompt, attachments: [dto], refs: [], refMode: "edit" }, false);
     } catch (err) {
       setSending(false);
       setSendError({
         message: err instanceof ApiError ? err.message : "Couldn't load the sample photo.",
-        payload: { text: example.prompt, attachments: [], refs: [] },
+        payload: { text: example.prompt, attachments: [], refs: [], refMode: "edit" },
       });
     }
   };
@@ -289,7 +308,9 @@ export function ChatApp() {
         autoFocus
         placeholder={
           editing
-            ? "Describe the change, for example: make the background a sunny beach"
+            ? draft.refMode === "edit"
+              ? "Describe the change, for example: make the background a sunny beach"
+              : "Describe the new image, for example: the same mug on a picnic table"
             : running
               ? active?.status === "waiting"
                 ? "Answer the card above to continue…"
@@ -343,7 +364,7 @@ export function ChatApp() {
               } catch (err) {
                 setSendError({
                   message: err instanceof ApiError ? err.message : "Couldn't delete that chat.",
-                  payload: { text: "", attachments: [], refs: [] },
+                  payload: { text: "", attachments: [], refs: [], refMode: "edit" },
                 });
               }
             }}

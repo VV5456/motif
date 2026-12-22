@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import type {
+  AgentActivity,
   AgentAnswer,
   AgentArtifact,
   AgentOperation,
@@ -168,8 +169,35 @@ export function AgentOutput({
         }
         return null;
       })}
+      {live && !stopped ? <ImageCount output={snapshot.output} /> : null}
       {live && !stopped && !running ? <WorkingLine snapshot={snapshot} /> : null}
     </div>
+  );
+}
+
+/** fal labels its tools for developers ("Fetching model"); say what they mean for the user. */
+const TOOL_LABELS: Record<string, string> = {
+  get_model_schema: "Getting the image model ready…",
+  search_models: "Looking for the right model…",
+  list_skills: "Working out the best approach…",
+  submit_single_model_run: "Starting your image…",
+};
+
+function activityLabel(activity: AgentActivity | undefined): string {
+  if (!activity) return "Thinking…";
+  return (activity.kind === "tool" && activity.name && TOOL_LABELS[activity.name]) || activity.label;
+}
+
+/** Overall progress when a request needs several separate generations. */
+function ImageCount({ output }: { output: AgentOutputItem[] }) {
+  const ops = output.filter((i) => i.type === "fal.operation" && i.kind === "generation") as AgentOperation[];
+  if (ops.length < 2) return null;
+  const ready = output.filter((i) => i.type === "fal.artifact" && artifactMedia(i)).length;
+  const making = ops.filter((o) => o.status === "in_progress" || o.status === "queued").length;
+  return (
+    <p className="text-xs text-muted-foreground">
+      {ready} {ready === 1 ? "image" : "images"} ready{making ? `, ${making} in progress` : ""}
+    </p>
   );
 }
 
@@ -181,7 +209,7 @@ function WorkingLine({ snapshot }: { snapshot: AgentResponseView }) {
       ? "Stopping…"
       : snapshot.fal.phase === "queued" || snapshot.status === "queued"
         ? "Starting…"
-        : (activity?.label ?? "Thinking…");
+        : activityLabel(activity);
   return (
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
       <Loader2 className="h-4 w-4 animate-spin text-accent" />

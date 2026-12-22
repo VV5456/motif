@@ -20,6 +20,10 @@ export type {
   AgentStatus,
   AgentText,
 } from "@fal-ai/client";
+import type { AgentResponse } from "@fal-ai/client";
+
+/** The SDK has this type but doesn't export it. */
+export type AgentActivity = NonNullable<AgentResponse["fal"]["activities"]>[number];
 
 export type AgentMode = "mock" | "live";
 
@@ -31,3 +35,6 @@ export type TurnStatus =
   | "failed"
   | "cancelled"
   | "interrupted";
+
+/** Why the user picked an earlier result: to change it, or to guide a new image. */
+export type RefMode = "edit" | "reference";

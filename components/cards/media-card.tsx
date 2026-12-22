@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- media comes from our own API; next/image adds nothing here */
-import { Download, ImageOff, Pencil } from "lucide-react";
+import { Download, ImageOff, Images, Pencil } from "lucide-react";
 import { useState } from "react";
 import type { AgentArtifact } from "@/lib/agent/types";
 import { artifactMedia } from "@/lib/agent/view";
@@ -10,11 +10,12 @@ import { Button, cn } from "../ui";
 
 export interface ResultActions {
   onEdit: (artifact: AgentArtifact) => void;
+  onReference: (artifact: AgentArtifact) => void;
 }
 
 const MAX_RETRIES = 3;
 
-/** A result with the obvious next steps: Download and Edit this. Still plays videos in older chats. */
+/** A result with the obvious next steps: Download, Edit this and Use as reference. Still plays videos in older chats. */
 export function MediaCard({
   artifact,
   actions,
@@ -84,16 +85,29 @@ export function MediaCard({
           Download
         </a>
         {!isVideo ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="px-2"
-            disabled={disabled || broken}
-            onClick={() => actions.onEdit(artifact)}
-          >
-            <Pencil className="h-4 w-4" />
-            Edit this
-          </Button>
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="px-2"
+              disabled={disabled || broken}
+              onClick={() => actions.onEdit(artifact)}
+            >
+              <Pencil className="h-4 w-4" />
+              Edit this
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="px-2"
+              title="Make a new image guided by this one"
+              disabled={disabled || broken}
+              onClick={() => actions.onReference(artifact)}
+            >
+              <Images className="h-4 w-4" />
+              Use as reference
+            </Button>
+          </>
         ) : null}
       </figcaption>
     </figure>

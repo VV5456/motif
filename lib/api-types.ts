@@ -1,5 +1,5 @@
 // Shapes the API returns to the browser. Snapshots stay in the SDK's own types.
-import type { AgentMode, AgentResponseView, TurnStatus } from "./agent/types";
+import type { AgentMode, AgentResponseView, RefMode, TurnStatus } from "./agent/types";
 
 export type AttachmentKind = "image" | "video" | "url";
 
@@ -24,6 +24,8 @@ export interface TurnDTO {
   text: string;
   attachments: AttachmentDTO[];
   artifactRefs: ArtifactRefDTO[];
+  /** What the picked results are for. Only means something when there are some. */
+  refMode: RefMode;
   responseId: string | null;
   snapshot: AgentResponseView | null;
   errorMessage: string | null;
@@ -49,6 +51,7 @@ export interface ChatRequestBody {
   text: string;
   attachmentIds: string[];
   artifactRefs: string[];
+  refMode: RefMode;
 }
 
 export interface ChatResponseBody {

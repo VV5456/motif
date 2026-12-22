@@ -5,8 +5,6 @@ A chat app where you describe an image and an agent built on the
 model, asks only the questions that matter, asks before spending on slow or costly work,
 and keeps every result in a chat you can come back to.
 
-Built for the GoStudio.ai Product Engineering Intern take-home.
-
 ## Run it
 
 Requires **Node 22.22 or later**.
@@ -38,9 +36,12 @@ Click any example on the start screen, or type your own:
 | --- | --- |
 | *Product shot of a ceramic coffee mug on a marble counter* | Live steps, progress "1 of 2", two images, cost |
 | *Make something for my bakery's Instagram* | A question card with clickable options and an "Other" box, then results |
-| *A wide photo of ocean waves at sunset, warm golden light* | Another clear request, straight to images |
+| *A hero shot of a coffee mug, then a matching version at night* | A plan, then each step in order, the second image built from the first |
+| *make the cup red*, after a result | An edit of the earlier image, without picking it |
+| *red version*, after a result | The agent asks whether you mean an edit or a new image |
 | Attach or paste a photo, or click **Edit a photo** | An edit, shown next to the original |
-| **Edit this** on any image | The image goes into the composer as a reference, ready for a change |
+| **Edit this** on any image | The image goes into the composer, ready for a change |
+| **Use as reference** on up to 4 images | A new image guided by them; the originals stay as they are |
 | Ask for a video | The agent says it only makes images for now and offers one |
 | Any prompt containing the word *fail* | One step fails with a readable error; **Retry** works |
 | **Stop** while it's working | The run is cancelled on the agent side |
@@ -72,6 +73,23 @@ Browser (React) ──HTTP + SSE──▶ Next.js API routes ──▶ AgentGate
   cost. The SSE route only relays.
 - **The key never leaves the server.** Uploads go to fal storage from the server in live
   mode. Media is served by database id, never by path.
+
+### How the agent decides
+
+On the real agent, these are the model's own decisions. The app gives it what it needs through the SDK:
+
+- **Questions:** every message is sent with `on_ambiguity: "ask"`. The agent's
+  `fal.input_request` becomes a question card.
+- **Context:** later messages continue the same fal `conversation`, so "make the cup red" works
+  without picking an image.
+- **Earlier results:** picked images are sent as `fal.input_artifact`.
+- **Edit or new image:** the SDK has no setting for this, so a short note with each message says
+  whether the user picked an image to edit, picked references, or is following up
+  (`lib/agent/preferences.ts`). If it's unclear, the note asks the agent to check with the user.
+- **Plans:** plan blocks are shown as numbered steps. For several connected pieces, the note asks
+  for a plan first.
+
+The demo agent imitates these decisions with simple word rules (`lib/agent/mock/router.ts`).
 
 ### Models
 

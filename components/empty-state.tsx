@@ -1,6 +1,6 @@
 "use client";
 
-import { Coffee, Droplets, ImagePlus, Store } from "lucide-react";
+import { Coffee, ImagePlus, Layers, Store } from "lucide-react";
 
 export interface Example {
   id: string;
@@ -25,10 +25,10 @@ export const EXAMPLES: Example[] = [
     prompt: "Make something for my bakery's Instagram",
   },
   {
-    id: "waves",
-    icon: <Droplets className="h-4 w-4" />,
-    title: "Wide scene",
-    prompt: "A wide photo of ocean waves at sunset, warm golden light",
+    id: "series",
+    icon: <Layers className="h-4 w-4" />,
+    title: "Matching set",
+    prompt: "A hero shot of a coffee mug, then a matching version at night",
   },
   {
     id: "edit",

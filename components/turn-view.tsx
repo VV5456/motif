@@ -92,7 +92,8 @@ export function TurnView({
     ...turn.attachments
       .filter((a) => a.kind === "image" || (a.kind === "url" && a.mimeType?.startsWith("image")))
       .map((a) => ({ src: a.previewUrl, kind: "image" as const })),
-    ...turn.artifactRefs.map((r) => ({ src: r.previewUrl, kind: r.mediaType })),
+    // A reference guides a new image, so it isn't the "before" of the result.
+    ...(turn.refMode === "edit" ? turn.artifactRefs : []).map((r) => ({ src: r.previewUrl, kind: r.mediaType })),
   ];
   const cost = settledCost ?? (snapshot && snapshot.status !== "in_progress" ? responseCostUsd(snapshot) : null);
   const finished = status === "completed" || status === "failed" || status === "cancelled";
@@ -252,7 +253,7 @@ function UserBubble({ turn }: { turn: TurnDTO }) {
                 <img src={r.previewUrl} alt="Earlier result" className="h-20 w-20 rounded-lg border border-border object-cover" />
               )}
               <span className="absolute bottom-1 left-1 inline-flex items-center gap-1 rounded bg-black/60 px-1 text-[10px] text-white">
-                <ImageIcon className="h-2.5 w-2.5" /> result
+                <ImageIcon className="h-2.5 w-2.5" /> {turn.refMode === "edit" ? "editing" : "reference"}
               </span>
             </div>
           ))}

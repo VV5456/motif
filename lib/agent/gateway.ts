@@ -4,6 +4,7 @@ import type {
   AgentMode,
   AgentRequest,
   AgentResponseView,
+  RefMode,
 } from "./types";
 import { LiveAgent } from "./live";
 import { MockAgent } from "./mock";
@@ -16,7 +17,7 @@ export interface AgentGateway {
   readonly mode: AgentMode;
 
   /** Submit a turn. Returns quickly with the initial snapshot and its id. */
-  start(req: AgentRequest, opts: { idempotencyKey: string }): Promise<AgentResponseView>;
+  start(req: AgentRequest, opts: { idempotencyKey: string } & TurnContext): Promise<AgentResponseView>;
 
   /** Full snapshots, current one first, until the response stops or waits for input. */
   stream(responseId: string, signal?: AbortSignal): AsyncIterable<AgentResponseView>;
@@ -36,6 +37,14 @@ export interface AgentGateway {
 
   /** Live: what fal has billed so far for each generation in a conversation. Mock: null. */
   generationCosts(falConversationId: string): Promise<GenerationCosts | null>;
+}
+
+/** Where a message falls in its chat, so the agent can tell an edit from a new image. */
+export interface TurnContext {
+  /** The chat already holds images this message could be about. */
+  hasEarlierImages: boolean;
+  /** Set when the user picked earlier results for this message. */
+  refMode: RefMode | null;
 }
 
 export interface GenerationCosts {
