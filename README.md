@@ -39,6 +39,7 @@ Click any example on the start screen, or type your own:
 | *A hero shot of a coffee mug, then a matching version at night* | A plan, then each step in order, the second image built from the first |
 | *make the cup red*, after a result | An edit of the earlier image, without picking it |
 | *red version*, after a result | The agent asks whether you mean an edit or a new image |
+| Click **Media** at the top of a chat | A side panel with every image in that chat |
 | Attach or paste a photo, or click **Edit a photo** | An edit, shown next to the original |
 | **Edit this** on any image | The image goes into the composer, ready for a change |
 | **Use as reference** on up to 4 images | A new image guided by them; the originals stay as they are |

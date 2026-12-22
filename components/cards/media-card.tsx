@@ -15,6 +15,21 @@ export interface ResultActions {
 
 const MAX_RETRIES = 3;
 
+export const iconLink =
+  "ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/** A new result loads from fal until our copy is saved, so one failed load isn't final. */
+export function useMediaSrc(id: string) {
+  const [tries, setTries] = useState(0);
+  const file = mediaUrl(id);
+  return {
+    src: tries ? `${file}?retry=${tries}` : file,
+    broken: tries > MAX_RETRIES,
+    onError: () => setTimeout(() => setTries((n) => n + 1), 1500),
+    retry: () => setTries(0),
+  };
+}
+
 /** A result and its next steps. Still plays videos in older chats. */
 export function MediaCard({
   artifact,
@@ -31,14 +46,9 @@ export function MediaCard({
   /** Fill the column, for results side by side. Otherwise the card hugs the image. */
   fill?: boolean;
 }) {
-  // A new result loads from fal until our copy is saved, so one failed load isn't final.
-  const [tries, setTries] = useState(0);
+  const { src, broken, onError, retry } = useMediaSrc(artifact.id);
   const [loaded, setLoaded] = useState(false);
   const [viewing, setViewing] = useState(false);
-  const broken = tries > MAX_RETRIES;
-  const file = mediaUrl(artifact.id);
-  const src = tries ? `${file}?retry=${tries}` : file;
-  const onError = () => setTimeout(() => setTries((n) => n + 1), 1500);
   const isVideo = artifactMedia(artifact) === "video";
   const model = modelName(artifact);
   const alt = model ? `Made with ${model}` : "Result";
@@ -72,7 +82,7 @@ export function MediaCard({
         <div className="flex aspect-[4/3] flex-col items-center justify-center gap-3 bg-surface-2 text-sm text-muted-foreground">
           <ImageOff className="h-6 w-6" />
           This file is no longer available
-          <Button size="sm" variant="outline" onClick={() => setTries(0)}>
+          <Button size="sm" variant="outline" onClick={retry}>
             Try again
           </Button>
         </div>
@@ -119,7 +129,7 @@ export function MediaCard({
   );
 }
 
-function ResultButtons({
+export function ResultButtons({
   artifact,
   actions,
   disabled,
@@ -166,7 +176,7 @@ function ResultButtons({
           download
           aria-label="Download"
           title="Download"
-          className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={iconLink}
         >
           <Download className="h-4 w-4" />
         </a>
@@ -176,14 +186,16 @@ function ResultButtons({
 }
 
 /** The image at full size. A native dialog brings Escape, focus trapping and the backdrop. */
-function Viewer({
+export function Viewer({
   src,
   alt,
+  isVideo,
   onClose,
   children,
 }: {
   src: string;
   alt: string;
+  isVideo?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }) {
@@ -197,7 +209,7 @@ function Viewer({
       aria-label="Full size image"
       onClose={onClose}
       onClick={(e) => {
-        if (!(e.target as Element).closest("img, button, a")) onClose();
+        if (!(e.target as Element).closest("img, video, button, a")) onClose();
       }}
       className="m-0 h-dvh max-h-none w-screen max-w-none bg-background/95 text-foreground backdrop:bg-black/60"
     >
@@ -206,9 +218,15 @@ function Viewer({
           <X className="h-4 w-4" />
         </Button>
         <div className="flex min-h-0 flex-1 items-center justify-center">
-          <img src={src} alt={alt} className="max-h-full max-w-full rounded-lg object-contain" />
+          {isVideo ? (
+            <video src={src} controls autoPlay loop playsInline className="max-h-full max-w-full rounded-lg" />
+          ) : (
+            <img src={src} alt={alt} className="max-h-full max-w-full rounded-lg object-contain" />
+          )}
         </div>
-        <div className="mx-auto flex items-center gap-1 rounded-xl border border-border bg-surface p-1">{children}</div>
+        {children ? (
+          <div className="mx-auto flex items-center gap-1 rounded-xl border border-border bg-surface p-1">{children}</div>
+        ) : null}
       </div>
     </dialog>
   );

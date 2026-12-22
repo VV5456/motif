@@ -4,7 +4,7 @@
 import { AlertTriangle, Ban, ImageIcon, Link2, RefreshCw, RotateCcw, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useResponseStream } from "@/hooks/use-response-stream";
-import type { AgentAnswer, AgentResponseView, TurnStatus } from "@/lib/agent/types";
+import type { AgentAnswer, AgentArtifact, AgentResponseView, TurnStatus } from "@/lib/agent/types";
 import { artifactMedia, generationRequestIds, isTerminal, modelName, responseCostUsd, responseError, turnStatusFor } from "@/lib/agent/view";
 import type { TurnDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
@@ -33,6 +33,7 @@ export function TurnView({
   busy,
   refresh,
   onStatus,
+  onResults,
   onRetry,
   onRegenerate,
 }: {
@@ -43,6 +44,8 @@ export function TurnView({
   /** Changes when the run must be read again, e.g. after Stop. */
   refresh: number;
   onStatus: (turnId: string, status: TurnStatus, responseId: string | null) => void;
+  /** Reports results as they arrive, for the media panel. */
+  onResults: (turnId: string, results: AgentArtifact[]) => void;
   onRetry: (turn: TurnDTO) => void;
   onRegenerate: (turn: TurnDTO) => void;
 }) {
@@ -105,6 +108,13 @@ export function TurnView({
     setSettledCost,
   );
   const results = (snapshot?.artifacts ?? []).filter((a) => artifactMedia(a));
+  const reportedResults = useRef("");
+  useEffect(() => {
+    const key = results.map((r) => r.id).join();
+    if (reportedResults.current === key) return;
+    reportedResults.current = key;
+    onResults(turn.id, results);
+  });
   const models = [...new Set(results.map(modelName).filter((m) => m !== null))];
   const errorMessage = ended?.error ?? (snapshot && responseError(snapshot)) ?? turn.errorMessage;
 

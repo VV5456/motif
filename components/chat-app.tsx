@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ImagePlus, Menu, SquarePen, X } from "lucide-react";
+import { ArrowDown, ImagePlus, Images, Menu, SquarePen, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentArtifact, AgentMode, RefMode, TurnStatus } from "@/lib/agent/types";
@@ -16,6 +16,7 @@ import { ApiError, api } from "@/lib/client-api";
 import { DemoBadge, ThemeToggle } from "./chrome";
 import { Composer, emptyDraft, type ComposerHandle, type Draft } from "./composer";
 import { EmptyState, type Example } from "./empty-state";
+import { MediaPanel } from "./media-panel";
 import { Sidebar } from "./sidebar";
 import { SendingTurn, TurnView } from "./turn-view";
 import { Button, Mark, cn } from "./ui";
@@ -60,6 +61,8 @@ export function ChatApp() {
   const [stopping, setStopping] = useState(false);
   const [stops, setStops] = useState<Record<string, number>>({});
   const [drawer, setDrawer] = useState(false);
+  const [mediaOpen, setMediaOpen] = useState(false);
+  const [results, setResults] = useState<Record<string, AgentArtifact[]>>({});
   const composerRef = useRef<ComposerHandle>(null);
 
   const refreshList = useCallback(() => {
@@ -91,6 +94,7 @@ export function ChatApp() {
       setDraft((d) => (d.refs.length ? { ...d, refs: [] } : d));
       setConv(null);
       setTurns([]);
+      setResults({});
       setConvState(routeId ? "loading" : "idle");
     }
   }
@@ -135,6 +139,20 @@ export function ChatApp() {
     },
     [refreshList],
   );
+
+  const onResults = useCallback((turnId: string, found: AgentArtifact[]) => {
+    setResults((r) => ({ ...r, [turnId]: found }));
+  }, []);
+  // Newest first. A photo sent again by Retry or Regenerate is listed once.
+  const made = turns.flatMap((t) => results[t.id] ?? []).reverse();
+  const uploads = [
+    ...new Map(
+      turns
+        .flatMap((t) => t.attachments)
+        .filter((a) => a.kind !== "url" || a.mimeType?.startsWith("image"))
+        .map((a) => [a.id, a]),
+    ).values(),
+  ].reverse();
 
   const send = async (payload: Payload, sentDraft?: Draft) => {
     const from = routeRef.current;
@@ -250,6 +268,21 @@ export function ChatApp() {
     },
   };
 
+  // Where the panel covers the chat, it closes so the message box is in view.
+  const closeMediaIfCovering = () => {
+    if (!window.matchMedia("(min-width: 80rem)").matches) setMediaOpen(false);
+  };
+  const panelActions = {
+    onEdit: (a: AgentArtifact) => {
+      closeMediaIfCovering();
+      actions.onEdit(a);
+    },
+    onReference: (a: AgentArtifact) => {
+      closeMediaIfCovering();
+      actions.onReference(a);
+    },
+  };
+
   const runExample = async (example: Example) => {
     const payload: Payload = { text: example.prompt, attachments: [], refs: [], refMode: "edit" };
     if (!example.attach) {
@@ -283,6 +316,7 @@ export function ChatApp() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
+  const lastScroll = useRef({ top: 0, height: 0 });
   const [scrolledUp, setScrolledUp] = useState(false);
   const showEmpty = !routeId && turns.length === 0 && !outgoing;
   useLayoutEffect(() => {
@@ -376,7 +410,10 @@ export function ChatApp() {
     <div
       className="flex h-dvh"
       onKeyDown={(e) => {
-        if (e.key === "Escape") setDrawer(false);
+        // Escape in the full-size view only closes that view.
+        if (e.key !== "Escape" || (e.target as Element).closest("dialog")) return;
+        setDrawer(false);
+        closeMediaIfCovering();
       }}
       onDragOver={(e) => {
         if (!hasFiles(e)) return;
@@ -463,6 +500,23 @@ export function ChatApp() {
               <SquarePen className="h-4 w-4" />
             </Button>
           ) : null}
+          {!showEmpty && convState !== "missing" && convState !== "error" ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("px-2.5", mediaOpen && "bg-surface-2 text-foreground")}
+              aria-label={mediaOpen ? "Hide media" : "Show media"}
+              aria-expanded={mediaOpen}
+              title="Media in this chat"
+              onClick={() => setMediaOpen(!mediaOpen)}
+            >
+              <Images className="h-4 w-4" />
+              <span className="hidden sm:inline">Media</span>
+              {made.length + uploads.length > 0 ? (
+                <span className="text-xs tabular-nums">{made.length + uploads.length}</span>
+              ) : null}
+            </Button>
+          ) : null}
           {mode === "mock" ? <DemoBadge /> : null}
           <ThemeToggle />
         </header>
@@ -480,7 +534,13 @@ export function ChatApp() {
               className="flex-1 overflow-y-auto overscroll-contain"
               onScroll={(e) => {
                 const el = e.currentTarget;
-                atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+                const last = lastScroll.current;
+                lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
+                const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+                // Content changing height also moves the scroll position. Only the user scrolling
+                // up, with the height unchanged, stops the chat from following new results.
+                if (near) atBottom.current = true;
+                else if (el.scrollHeight === last.height && el.scrollTop < last.top) atBottom.current = false;
                 setScrolledUp(!atBottom.current);
               }}
             >
@@ -517,6 +577,7 @@ export function ChatApp() {
                         busy={busy}
                         refresh={stops[t.id] ?? 0}
                         onStatus={onStatus}
+                        onResults={onResults}
                         onRetry={(turn) => resend(turn, false)}
                         onRegenerate={(turn) => resend(turn, true)}
                       />
@@ -554,6 +615,27 @@ export function ChatApp() {
           </>
         )}
       </main>
+
+      {/* A column on wide screens; over the chat on smaller ones. */}
+      {mediaOpen && !showEmpty && convState !== "missing" && convState !== "error" ? (
+        <>
+          <div className="fixed inset-0 z-30 bg-black/40 xl:hidden" onClick={() => setMediaOpen(false)} />
+          <aside
+            aria-label="Media in this chat"
+            className="fixed inset-y-0 right-0 z-40 w-80 max-w-[88vw] border-l border-border bg-background xl:static xl:shrink-0"
+          >
+            <MediaPanel
+              results={made}
+              uploads={uploads}
+              loading={convState === "loading"}
+              sample={(conv?.mode ?? mode) === "mock"}
+              busy={busy}
+              actions={panelActions}
+              onClose={() => setMediaOpen(false)}
+            />
+          </aside>
+        </>
+      ) : null}
     </div>
   );
 }
