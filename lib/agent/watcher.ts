@@ -73,7 +73,7 @@ async function watch(userId: string, turnId: string, responseId: string) {
       // Nothing more will come, so the money held for it is priced from what was seen, or let go.
       if (isPermanent(err)) {
         if (last) recordEnd(userId, turnId, last, null);
-        else release(userId, turnId);
+        else release(turnId);
         return setTurnStatus(userId, turnId, "failed", agentErrorMessage(err).message);
       }
       // The run is still going on fal. After the last retry the turn stays open, and

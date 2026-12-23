@@ -2,7 +2,7 @@ import "server-only";
 import type { DatabaseSync } from "node:sqlite";
 import { openDatabase } from "./open";
 
-export { GUEST_ID, dataDir } from "./open";
+export { dataDir } from "./open";
 
 const globalForDb = globalThis as unknown as { __db?: DatabaseSync };
 

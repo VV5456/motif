@@ -1,5 +1,6 @@
 // Browser-side calls to our own API. The browser never talks to fal.
 import type { AgentAnswer, AgentResponseView } from "./agent/types";
+import { SIGNED_IN_HEADER } from "./api-types";
 import type {
   ApiErrorBody,
   AttachmentDTO,
@@ -22,10 +23,19 @@ export class ApiError extends Error {
   }
 }
 
+let openedAs: string | null = null;
+
+/** Tells the server whose page this is, so it says when that session has ended. */
+export function setAccount(username: string | null) {
+  openedAs = username;
+}
+
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (openedAs !== null) headers.set(SIGNED_IN_HEADER, openedAs);
   let res: Response;
   try {
-    res = await fetch(url, init);
+    res = await fetch(url, { ...init, headers });
   } catch {
     throw new ApiError("Couldn't reach the app server. Is it still running?", 0, "network");
   }

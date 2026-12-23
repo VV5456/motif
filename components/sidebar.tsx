@@ -2,9 +2,10 @@
 
 /* eslint-disable @next/next/no-img-element -- thumbnails come from our own API */
 import { Check, ImageIcon, LogOut, MessageSquare, Pencil, Plus, Trash2, X } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import type { ConversationSummaryDTO } from "@/lib/api-types";
-import { Button, cn, timeAgo } from "./ui";
+import { Button, buttonClass, cn, timeAgo } from "./ui";
 
 export function Sidebar({
   conversations,
@@ -22,7 +23,7 @@ export function Sidebar({
   conversations: ConversationSummaryDTO[];
   activeId: string | null;
   state: "loading" | "ready" | "error";
-  /** Null when the app has no accounts, so there is nothing to sign out of. */
+  /** Null when not signed in. */
   username: string | null;
   onReload: () => void;
   onSelect: (id: string) => void;
@@ -56,7 +57,11 @@ export function Sidebar({
           </div>
         ) : null}
         {state === "ready" && conversations.length === 0 ? (
-          <p className="px-2.5 text-muted-foreground">Everything you make is saved here, so you can come back to it.</p>
+          <p className="px-2.5 text-muted-foreground">
+            {username !== null
+              ? "Everything you make is saved here, so you can come back to it."
+              : "What you make shows up here. Sign in to keep it."}
+          </p>
         ) : null}
         {conversations.map((c) => (
           <Row
@@ -76,7 +81,14 @@ export function Sidebar({
             <LogOut className="h-[18px] w-[18px]" /> Sign out
           </Button>
         </div>
-      ) : null}
+      ) : (
+        <div className="flex shrink-0 items-center justify-between gap-3 pl-2.5">
+          <span className="min-w-0 text-[15px] text-muted-foreground">You&apos;re not signed in</span>
+          <Link href="/login" className={buttonClass("primary")}>
+            Sign in
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

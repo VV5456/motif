@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/auth/session";
 import { getConversation, getTurnByResponseId, saveTurnSnapshot } from "@/lib/db/repository";
 import { agentErrorResponse, crossSiteError, jsonError, slowDown } from "@/lib/http";
 import { countMessage } from "@/lib/rate-limit";
-import { ALLOWANCE_MESSAGE, canContinue } from "@/lib/spending";
+import { canContinue, overBudget } from "@/lib/spending";
 
 const Answer = z.union([
   z.object({
@@ -48,7 +48,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
   const mode = getConversation(user.id, turn.conversation_id)?.mode ?? "mock";
   // Saying no spends nothing, so it works whenever the agent can be reached at all.
   const spends = !(answer.kind === "approval" && answer.decision === "reject");
-  if (spends ? mode === "live" && modeFor(user) !== "live" : !canReach(mode)) {
+  if (spends ? mode === "live" && modeFor() !== "live" : !canReach(mode)) {
     return jsonError("This chat can be viewed but not continued right now. Start a new one.", 409, "wrong_mode");
   }
 
@@ -56,8 +56,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
     const wait = countMessage(user.id);
     if (wait !== null) return slowDown("You're answering too quickly.", wait);
   }
-  if (spends && mode === "live" && !(await canContinue(user.id))) {
-    return jsonError(ALLOWANCE_MESSAGE, 402, "allowance");
+  if (spends && mode === "live" && !(await canContinue(user.id, turn.id))) {
+    return overBudget(user.id);
   }
 
   try {

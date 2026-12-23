@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("Enter your username and password.", 400);
   const { username, password } = parsed.data;
-  const address = clientAddress(request);
+  const address = clientAddress(request.headers);
   const wait = countSignIn(username, address);
   if (wait !== null) return slowDown("Too many tries.", wait);
   const ok = await signIn(request, username, password);

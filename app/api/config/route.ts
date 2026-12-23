@@ -1,10 +1,9 @@
-import { modeFor } from "@/lib/agent/gateway";
-import type { ConfigDTO } from "@/lib/api-types";
 import { requireUser } from "@/lib/auth/session";
+import { configFor } from "@/lib/config";
 
-/** Tells the UI who is signed in, and whether new pictures are samples. */
-export async function GET() {
+/** Tells the UI who is signed in, and what they can make. */
+export async function GET(request: Request) {
   const user = await requireUser();
   if (user instanceof Response) return user;
-  return Response.json({ mode: modeFor(user), username: user.username } satisfies ConfigDTO);
+  return Response.json(configFor(user, request.headers));
 }

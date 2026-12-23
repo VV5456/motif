@@ -50,6 +50,8 @@ export interface TurnContext {
   refMode: RefMode | null;
   /** The user asked for another version of a message they already sent. */
   again: boolean;
+  /** A visitor's free photo, so one image whatever they ask for. */
+  onlyOne: boolean;
 }
 
 export interface GenerationCosts {
@@ -59,7 +61,7 @@ export interface GenerationCosts {
   settling: boolean;
 }
 
-/** What the settings allow, before looking at who is asking. */
+/** What the settings ask for. */
 function configuredMode(): AgentMode {
   const mode = process.env.AGENT_MODE ?? "auto";
   if (mode === "live") return "live";
@@ -82,9 +84,9 @@ export function pauseLive(reason: string): void {
   );
 }
 
-/** The engine for this user's next new chat. Real images need an account, even with a key set. */
-export function modeFor(user: { username: string | null }): AgentMode {
-  return user.username === null || isLivePaused() ? "mock" : configuredMode();
+/** The engine for the next new chat, the same for everyone. */
+export function modeFor(): AgentMode {
+  return isLivePaused() ? "mock" : configuredMode();
 }
 
 /** Whether runs made by this engine can be followed or changed right now. */

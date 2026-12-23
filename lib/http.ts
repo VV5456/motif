@@ -17,7 +17,12 @@ export function jsonError(
 
 /** Too many requests in a short time. */
 export function slowDown(what: string, seconds: number): Response {
-  const wait = seconds < 90 ? `${seconds} second${seconds === 1 ? "" : "s"}` : `${Math.ceil(seconds / 60)} minutes`;
+  const wait =
+    seconds < 90
+      ? `${seconds} second${seconds === 1 ? "" : "s"}`
+      : seconds < 90 * 60
+        ? `${Math.ceil(seconds / 60)} minutes`
+        : `${Math.ceil(seconds / 3600)} hours`;
   const body = { error: `${what} Try again in ${wait}.`, code: "slow_down" } satisfies ApiErrorBody;
   return Response.json(body, { status: 429, headers: { "Retry-After": String(seconds) } });
 }

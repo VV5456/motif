@@ -1,10 +1,12 @@
 import "server-only";
+import { createHash } from "node:crypto";
 
 /** Recent times by key, in memory: there is one server, and these limits are short. */
 const globalForLimits = globalThis as unknown as { __recent?: Map<string, number[]> };
 const recent: Map<string, number[]> = (globalForLimits.__recent ??= new Map());
 
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 const MAX_WRONG = 5;
 const WRONG_PASSWORD_WAIT = 15 * MINUTE;
 
@@ -25,6 +27,15 @@ function count(key: string, max: number, windowMs: number): number | null {
 
 /** Messages and answers share this, because either can start an image. */
 export const countMessage = (userId: string) => count(`message:${userId}`, 10, MINUTE);
+
+/** Visitors are counted by address, because a new visitor identity costs nothing to get. */
+export const countVisitorMessage = (address: string) => count(`visitor:${address}`, 10, MINUTE);
+
+/** Tries at the free photo, since one that fails isn't used up. */
+export const countFreeTry = (address: string) => count(`free-try:${address}`, 5, DAY);
+
+/** Sample pictures cost nothing to make, but they do take disk space on a public server. */
+export const countVisitorSample = (address: string) => count(`visitor-sample:${address}`, 30, DAY);
 
 export const countUpload = (userId: string) => count(`upload:${userId}`, 20, MINUTE);
 
@@ -55,7 +66,24 @@ function forgetOldSignIns() {
   for (const key of recent.keys()) if (key.startsWith("sign-in:")) inWindow(key, WRONG_PASSWORD_WAIT);
 }
 
-/** The visitor's address. A proxy adds the one it saw at the end; anything before that could be made up. */
-export function clientAddress(request: Request): string {
-  return request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown";
+/**
+ * Where a request came from. A proxy adds the address it saw at the end; anything before that could
+ * be made up. One home or office gets a whole block of IPv6 addresses, so those count as one.
+ */
+export function clientAddress(headers: Headers): string {
+  const address = headers.get("x-forwarded-for")?.split(",").at(-1)?.trim().toLowerCase();
+  if (!address) return "unknown";
+  const v4 = address.match(/(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4 || !address.includes(":")) return v4?.[1] ?? address;
+  const [start, end] = address.split("::");
+  const groups = start.split(":").filter(Boolean);
+  if (end !== undefined) {
+    const tail = end.split(":").filter(Boolean);
+    groups.push(...Array<string>(Math.max(0, 8 - groups.length - tail.length)).fill("0"), ...tail);
+  }
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
 }
+
+/** What's stored in the database, so it doesn't hold a plain list of visitors' addresses. */
+export const addressHash = (headers: Headers) =>
+  createHash("sha256").update(clientAddress(headers)).digest("hex");

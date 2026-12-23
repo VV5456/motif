@@ -86,9 +86,16 @@ CREATE TABLE IF NOT EXISTS spending (
   finished_at         INTEGER
 );
 CREATE INDEX IF NOT EXISTS spending_user ON spending(user_id);
+
+CREATE TABLE IF NOT EXISTS free_photos (
+  turn_id      TEXT PRIMARY KEY,
+  visitor_id   TEXT NOT NULL,
+  address_hash TEXT NOT NULL,
+  created_at   INTEGER NOT NULL
+);
 `;
 
-/** Owns everything made while the app has no accounts. The first account takes it over. */
+/** Owns chats from before accounts existed. Nobody sees them until the first account takes them over. */
 export const GUEST_ID = "guest";
 
 /** Chats and uploads from before accounts existed go to the guest, after a copy is saved. */

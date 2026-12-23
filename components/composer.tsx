@@ -50,11 +50,13 @@ export const Composer = forwardRef<
     sending: boolean;
     placeholder: string;
     autoFocus?: boolean;
+    /** Whether pictures and links can be added to a message. */
+    canAddPhotos: boolean;
     /** Sits on a picture. */
     glass?: boolean;
   }
 >(function Composer(
-  { draft, setDraft, onSend, onStop, running, stopping, sending, placeholder, autoFocus, glass },
+  { draft, setDraft, onSend, onStop, running, stopping, sending, placeholder, autoFocus, canAddPhotos, glass },
   ref,
 ) {
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -74,6 +76,7 @@ export const Composer = forwardRef<
     }));
 
   const addFiles = (files: File[]) => {
+    if (!canAddPhotos) return;
     for (const file of files) {
       const isImage = file.type.startsWith("image/");
       const key = crypto.randomUUID();
@@ -162,16 +165,18 @@ export const Composer = forwardRef<
             e.target.value = "";
           }}
         />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-12 w-12"
-          aria-label="Add photo"
-          title="Add photo"
-          onClick={() => fileRef.current?.click()}
-        >
-          <Plus className="h-[22px] w-[22px]" />
-        </Button>
+        {canAddPhotos ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-12 w-12"
+            aria-label="Add photo"
+            title="Add photo"
+            onClick={() => fileRef.current?.click()}
+          >
+            <Plus className="h-[22px] w-[22px]" />
+          </Button>
+        ) : null}
         <textarea
           ref={textRef}
           autoFocus={autoFocus}
@@ -192,14 +197,17 @@ export const Composer = forwardRef<
               return;
             }
             const text = e.clipboardData.getData("text").trim();
-            if (URL_ONLY.test(text)) {
+            if (canAddPhotos && URL_ONLY.test(text)) {
               e.preventDefault();
               addUrl(text);
             }
           }}
           aria-label="Message"
           placeholder={placeholder}
-          className="field-sizing-content block max-h-48 min-h-12 min-w-0 flex-1 resize-none bg-transparent py-3 text-[17px] leading-6 outline-none placeholder:text-muted-foreground"
+          className={cn(
+            "field-sizing-content block max-h-48 min-h-12 min-w-0 flex-1 resize-none bg-transparent py-3 text-[17px] leading-6 outline-none placeholder:text-muted-foreground",
+            !canAddPhotos && "pl-4",
+          )}
         />
         {running ? (
           <Button

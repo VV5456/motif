@@ -1,7 +1,9 @@
 // What each account has spent on real images. Kept apart from chats, so deleting one changes nothing here.
 import type { DatabaseSync } from "node:sqlite";
+import { VISITOR_PREFIX, isVisitor } from "./guests";
 
 export interface UnpricedRow {
+  user_id: string;
   turn_id: string;
   fal_conversation_id: string;
   request_ids: string;
@@ -37,28 +39,34 @@ export function addHold(db: DatabaseSync, userId: string, turnId: string, usd: n
   );
 }
 
-export function removeHold(db: DatabaseSync, userId: string, turnId: string): void {
-  db.prepare("DELETE FROM spending WHERE turn_id = ? AND user_id = ? AND cost_usd IS NULL").run(turnId, userId);
+/** The rest go by message alone: after a visitor signs in, their chat has a new owner but the spending doesn't. */
+export function removeHold(db: DatabaseSync, turnId: string): void {
+  db.prepare("DELETE FROM spending WHERE turn_id = ? AND cost_usd IS NULL").run(turnId);
 }
 
-export function setCost(db: DatabaseSync, userId: string, turnId: string, usd: number): void {
-  db.prepare("UPDATE spending SET cost_usd = ? WHERE turn_id = ? AND user_id = ?").run(usd, turnId, userId);
+export function setCost(db: DatabaseSync, turnId: string, usd: number): void {
+  db.prepare("UPDATE spending SET cost_usd = ? WHERE turn_id = ?").run(usd, turnId);
 }
 
 /** Keeps what's needed to ask fal for the price later, even if the chat is deleted first. */
 export function setUnpriced(
   db: DatabaseSync,
-  userId: string,
   turnId: string,
   run: { falConversationId: string; requestIds: string[] },
 ): void {
   db.prepare(
     `UPDATE spending SET fal_conversation_id = ?, request_ids = ?, finished_at = COALESCE(finished_at, ?)
-     WHERE turn_id = ? AND user_id = ? AND cost_usd IS NULL`,
-  ).run(run.falConversationId, JSON.stringify(run.requestIds), Date.now(), turnId, userId);
+     WHERE turn_id = ? AND cost_usd IS NULL`,
+  ).run(run.falConversationId, JSON.stringify(run.requestIds), Date.now(), turnId);
 }
 
+export function payerOf(db: DatabaseSync, turnId: string): string | undefined {
+  return (db.prepare("SELECT user_id FROM spending WHERE turn_id = ?").get(turnId) as { user_id: string } | undefined)
+    ?.user_id;
+}
+
+/** Visitors share one budget, so for any of them this is every visitor's. */
 export const unpriced = (db: DatabaseSync, userId: string) =>
   db
-    .prepare("SELECT * FROM spending WHERE user_id = ? AND cost_usd IS NULL AND finished_at IS NOT NULL")
-    .all(userId) as unknown as UnpricedRow[];
+    .prepare("SELECT * FROM spending WHERE user_id LIKE ? AND cost_usd IS NULL AND finished_at IS NOT NULL")
+    .all(isVisitor(userId) ? `${VISITOR_PREFIX}%` : userId) as unknown as UnpricedRow[];

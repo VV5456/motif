@@ -31,6 +31,7 @@ export class MockAgent implements AgentGateway {
       hasEarlierImages: opts.hasEarlierImages,
       refMode: opts.refMode,
       again: opts.again,
+      onlyOne: opts.onlyOne,
     });
     if (name === "fail") this.failedOnce.add(failKey);
 

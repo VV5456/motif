@@ -10,6 +10,7 @@
  */
 import { hashPassword, MIN_PASSWORD } from "../lib/auth/password";
 import { addUser, findUser, listUsers, setPassword } from "../lib/db/accounts";
+import { freeSpentUsd } from "../lib/db/guests";
 import { openDatabase } from "../lib/db/open";
 import { setSpendLimit, spentUsd } from "../lib/db/spending";
 
@@ -86,10 +87,11 @@ async function main() {
 
   if (command === "list") {
     const users = listUsers(db);
-    if (users.length === 0) console.log("No accounts yet, so the app is open and makes sample pictures only.");
+    if (users.length === 0) console.log("No accounts yet.");
     for (const u of users) {
       console.log(`${u.username}: spent $${spentUsd(db, u.id).toFixed(3)}, ${limitText(u.spend_limit_usd)}`);
     }
+    console.log(`Free photos for visitors: spent $${freeSpentUsd(db).toFixed(3)} in total`);
   } else if (command === "add") {
     if (!username || !/^[\w.@-]{2,50}$/.test(username)) {
       throw new Problem("Pick a username of 2 to 50 letters, numbers, dots, dashes or underscores.");

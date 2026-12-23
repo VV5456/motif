@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { modeFor } from "@/lib/agent/gateway";
-import { requireUser, type CurrentUser } from "@/lib/auth/session";
+import { rememberVisitor, requireUser, type CurrentUser } from "@/lib/auth/session";
+import { canAddPhotos } from "@/lib/config";
 import { crossSiteError, jsonError, slowDown } from "@/lib/http";
 import { describeError } from "@/lib/log";
 import { countUpload } from "@/lib/rate-limit";
@@ -10,8 +11,10 @@ import { UploadError, saveFileUpload, saveUrlUpload } from "@/lib/uploads";
 export async function POST(request: Request) {
   const refused = crossSiteError(request);
   if (refused) return refused;
-  const user = await requireUser();
-  if (user instanceof Response) return user;
+  const caller = await requireUser();
+  if (caller instanceof Response) return caller;
+  if (!canAddPhotos(caller)) return jsonError("Sign in to add your own photos.", 403, "sign_in");
+  const user = await rememberVisitor(request, caller);
   const wait = countUpload(user.id);
   if (wait !== null) return slowDown("You're adding pictures too quickly.", wait);
   try {
@@ -37,7 +40,7 @@ async function fromForm(request: Request, user: CurrentUser) {
   const form = await request.formData();
   const file = form.get("file");
   if (!(file instanceof File)) throw new UploadError("No file was sent.");
-  return saveFileUpload(user.id, file, modeFor(user));
+  return saveFileUpload(user.id, file, modeFor());
 }
 
 async function fromJson(request: Request, user: CurrentUser) {

@@ -4,9 +4,18 @@ import type { AgentMode, AgentResponseView, RefMode, TurnStatus } from "./agent/
 export interface ConfigDTO {
   /** "mock" means new pictures are samples. */
   mode: AgentMode;
-  /** Null when the app has no accounts. */
+  /** Null when not signed in. */
   username: string | null;
+  /** The one real photo a visitor can make. Null when that doesn't apply. */
+  freePhoto: FreePhoto | null;
+  canAddPhotos: boolean;
 }
+
+/** "gone" means free photos as a whole have used up their budget. */
+export type FreePhoto = "available" | "used" | "gone";
+
+/** Names the account a page was opened with, so the page notices when that changes. */
+export const SIGNED_IN_HEADER = "x-motif-signed-in";
 
 export type AttachmentKind = "image" | "video" | "url";
 

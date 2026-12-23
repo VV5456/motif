@@ -4,7 +4,10 @@ import { getGateway, modeFor } from "@/lib/agent/gateway";
 import type { AgentInputContent, AgentRequest } from "@/lib/agent/types";
 import { ensureWatcher } from "@/lib/agent/watcher";
 import type { ChatResponseBody } from "@/lib/api-types";
-import { requireUser } from "@/lib/auth/session";
+import { rememberVisitor, requireUser } from "@/lib/auth/session";
+import { canAddPhotos, freePhotoFor } from "@/lib/config";
+import { db } from "@/lib/db";
+import { takeFreePhoto } from "@/lib/db/guests";
 import {
   activeTurn,
   createConversation,
@@ -22,8 +25,8 @@ import {
   type TurnInput,
 } from "@/lib/db/repository";
 import { agentErrorMessage, crossSiteError, jsonError, slowDown } from "@/lib/http";
-import { countMessage } from "@/lib/rate-limit";
-import { ALLOWANCE_MESSAGE, canStart, hold, release } from "@/lib/spending";
+import { addressHash, clientAddress, countFreeTry, countMessage, countVisitorMessage, countVisitorSample } from "@/lib/rate-limit";
+import { canStart, hold, overBudget, release } from "@/lib/spending";
 
 const MAX_TEXT = 4000;
 const MAX_ATTACHMENTS = 8;
@@ -42,8 +45,8 @@ const Body = z.object({
 export async function POST(request: Request) {
   const refused = crossSiteError(request);
   if (refused) return refused;
-  const user = await requireUser();
-  if (user instanceof Response) return user;
+  const caller = await requireUser();
+  if (caller instanceof Response) return caller;
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("Invalid request.", 400);
   const { text, attachmentIds, artifactRefs, refMode, again } = parsed.data;
@@ -57,10 +60,16 @@ export async function POST(request: Request) {
     return jsonError(`You can add up to ${MAX_ATTACHMENTS} pictures to a message. Remove some and send again.`, 400);
   }
 
-  const gateway = getGateway(modeFor(user));
+  const gateway = getGateway(modeFor());
   const live = gateway.mode === "live";
+  const visiting = caller.username === null;
+  const address = clientAddress(request.headers);
+  if (visiting && !canAddPhotos(caller) && (attachmentIds.length > 0 || (live && artifactRefs.length > 0))) {
+    return jsonError("Sign in to edit photos or add your own.", 403, "sign_in");
+  }
+  const user = await rememberVisitor(request, caller);
   // The only wait before the message is saved, so two sends at once can't both pass the checks below.
-  if (live && !(await canStart(user.id))) return jsonError(ALLOWANCE_MESSAGE, 402, "allowance");
+  if (live && !(await canStart(user.id))) return overBudget(user.id);
   const existing = parsed.data.conversationId ? getConversation(user.id, parsed.data.conversationId) : undefined;
   if (parsed.data.conversationId) {
     if (!existing) return jsonError("Chat not found.", 404);
@@ -118,11 +127,26 @@ export async function POST(request: Request) {
       "slow_down",
     );
   }
-  const wait = countMessage(user.id);
+  const wait = visiting ? countVisitorMessage(address) : countMessage(user.id);
   if (wait !== null) return slowDown("You're sending messages too quickly.", wait);
+  if (visiting) {
+    if (live && freePhotoFor(user, request.headers) === "used") {
+      return jsonError("Today's free photo has been used. Sign in to make more.", 403, "sign_in");
+    }
+    // Anything said after a picture could be an edit, and those cost far more than a new one.
+    if (live && existing && hasImages(user.id, existing.id)) {
+      return jsonError("Sign in to edit photos or add your own.", 403, "sign_in");
+    }
+    // On a copy with no accounts the only visitor is its owner, so samples aren't counted there.
+    const tries = live ? countFreeTry(address) : canAddPhotos(user) ? null : countVisitorSample(address);
+    if (tries !== null) return slowDown("That's all for today without signing in.", tries);
+  }
 
   const turnId = crypto.randomUUID();
-  if (live && !hold(user.id, turnId)) return jsonError(ALLOWANCE_MESSAGE, 402, "allowance");
+  if (live && !hold(user.id, turnId)) return overBudget(user.id);
+  if (live && visiting) {
+    takeFreePhoto(db(), { turnId, visitorId: user.id, addressHash: addressHash(request.headers) });
+  }
 
   const conversationId = existing?.id ?? crypto.randomUUID();
   if (!existing) createConversation(user.id, conversationId, titleFrom(text), gateway.mode);
@@ -144,6 +168,7 @@ export async function POST(request: Request) {
       hasEarlierImages: !!existing && hasImages(user.id, existing.id),
       refMode: refs.length > 0 ? refMode : null,
       again,
+      onlyOne: live && visiting,
     });
     setTurnStarted(user.id, turnId, snapshot.id, snapshot);
     setFalConversationId(user.id, conversationId, snapshot.fal.conversation_id);
@@ -157,7 +182,7 @@ export async function POST(request: Request) {
     } satisfies ChatResponseBody);
   } catch (err) {
     if (live) {
-      release(user.id, turnId);
+      release(turnId);
       await noteLiveError(err);
     }
     const e = agentErrorMessage(err);

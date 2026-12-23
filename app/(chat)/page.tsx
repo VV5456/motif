@@ -1,7 +1,4 @@
-import { requirePageUser } from "@/lib/auth/session";
-
 // The new-chat view is rendered by the (chat) layout.
-export default async function NewChatPage() {
-  await requirePageUser();
+export default function NewChatPage() {
   return null;
 }

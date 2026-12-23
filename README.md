@@ -22,9 +22,8 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. With no accounts the app is open to anyone who can reach it, and a scripted
-agent plays realistic runs with **sample pictures**. No credits are used, and a "Sample pictures" badge
-at the top says so.
+Open http://localhost:3000. Without a fal key, a scripted agent plays realistic runs with **sample
+pictures**. No credits are used, and a "Sample pictures" badge at the top says so.
 
 ### Use the real agent
 
@@ -33,8 +32,8 @@ cp .env.example .env.local
 ```
 
 Open `.env.local` and put your key after `FAL_KEY=` (it needs Agent access). Keep the key in that file
-only: git ignores it, so it never reaches GitHub. Then make yourself an account, because real images
-always need one, and restart `npm run dev`:
+only: git ignores it, so it never reaches GitHub. Then restart `npm run dev` and make yourself an account,
+because without one you get a single free photo:
 
 ```bash
 npm run account add yourname none
@@ -57,15 +56,25 @@ There's no sign-up page. Whoever runs the server manages accounts from the termi
 | `npm run account password <username>` | Sets a new password and signs it out everywhere |
 | `npm run account limit <username> <limit>` | Changes its spending limit |
 
-Once there's an account, everyone has to sign in. The first account takes over any chats made before
-that. If the database is from before accounts existed, a copy is saved next to it first.
+If the database is from before accounts existed, a copy is saved next to it first. Those older chats stay
+hidden until the first account is created, which takes them over.
+
+### Without signing in
+
+Anyone can open the home screen and make **one real photo a day**: a new image, with no edits, uploads or
+Regenerate. Answering the agent's questions is part of it, and one that fails doesn't count. It's counted by
+browser and by internet address, so people on one connection share it. All free photos together can cost
+at most `FREE_PHOTOS_USD` ($0.25 in total, not per day), and then visitors are asked to sign in. Signing in
+moves the photo into the account.
+
+While pictures are samples there's no limit of one, because they're free.
 
 ### Other commands
 
 | Command | What it does |
 | --- | --- |
 | `npm run build`, then `npm start` | Production build and server |
-| `npm test` | Builds the app and tests accounts, limits and the key switch (about 40 seconds, no key needed) |
+| `npm test` | Builds the app and tests accounts, visitors, limits and the key switch (under a minute, no key needed) |
 | `npm run typecheck`, `npm run lint` | TypeScript and ESLint checks |
 | `npm run probe:live` | Sends one vague request with your key and saves the raw answers to `fixtures/` |
 
@@ -83,7 +92,8 @@ Put these in `.env.local`. They're read on the server only.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AGENT_MODE` | `auto` | `auto`, `mock` or `live`; auto means live only when `FAL_KEY` is set. Real images also need an account |
+| `AGENT_MODE` | `auto` | `auto`, `mock` or `live`; auto means live only when `FAL_KEY` is set |
+| `FREE_PHOTOS_USD` | `0.25` | What all free photos for visitors may cost together, in US dollars. `0` turns them off |
 | `FAL_IMAGE_MODEL` | `fal-ai/flux/schnell` | Model to ask for when making new images |
 | `FAL_EDIT_MODEL` | `google/nano-banana-2.1/edit` | Model to ask for when editing |
 | `MOCK_SPEED` | `1` | Multiplies demo delays; `0` is instant |
@@ -117,13 +127,14 @@ Put these in `.env.local`. They're read on the server only.
 | Saved chats, rename, delete, media panel, full-size view, download | Yes | Yes | Doesn't depend on fal |
 | Accounts, private chats and images, sign-out | Yes | Yes | Doesn't depend on fal |
 | Spending and rate limits | Rate limits only | Yes | No |
+| One free photo without signing in | No limit on samples | Yes | No |
 | Sample pictures when the key stops working, real ones with a new key | Yes | Yes | No |
 
 The browser checks also covered seven screen sizes from 320 to 1920 px wide, including a phone held
 sideways, and failed on any unexpected console error. They're scripts run by hand during
 development and aren't in this repo.
 
-`npm test` covers accounts and limits. It starts the built app on a temporary database, with a stand-in
+`npm test` covers accounts, visitors and limits. It starts the built app on a temporary database, with a stand-in
 for fal that blocks every other address (`tests/fake-fal.mjs`), and tries every API action signed out,
 with a bad session, as another user and as the owner. An API route without a test fails it.
 
@@ -183,7 +194,8 @@ Browser (React) ──HTTP + SSE──▶ Next.js API routes ──▶ AgentGate
   can't read, and only its hash is stored. Every page and route calls one shared check
   (`lib/auth/session.ts`), and a live connection repeats it every 15 seconds.
 - **Private by query.** Every function in `lib/db/repository.ts` takes the user's id and only touches that
-  user's rows, so someone else's chat or image is "not found".
+  user's rows, so someone else's chat or image is "not found". Each visitor who hasn't signed in has an id of
+  their own too, from a random code in a cookie (`lib/db/guests.ts`).
 - **Spending limits.** $0.07 is held for each real message until fal gives the final price
   (`lib/spending.ts`). It's stored apart from chats, so deleting one doesn't reset it.
 - **Rate limits**, in memory (`lib/rate-limit.ts`): 5 wrong passwords and then 15 minutes, 10 messages or
@@ -240,7 +252,7 @@ components/            chat-app, start-screen, turn-view, agent-output, composer
 hooks/                 use-response-stream (EventSource, ordering, 1/2/4 s reconnect)
 lib/agent/             gateway, live, view helpers, watcher, mock/ (runtime, scenarios, router)
 lib/auth/              passwords and sessions
-lib/db/                schema, repository, accounts, spending (Node's built-in node:sqlite)
+lib/db/                schema, repository, accounts, visitors, spending (Node's built-in node:sqlite)
 public/mock/           demo media (see below)
 scripts/               account.ts, make-placeholders.sh, probe-live.ts
 tests/                 npm test, with a stand-in for fal
@@ -258,8 +270,11 @@ labelled ones instead, and **overwrites** the pictures there.
 - **Images only.** No video, image-to-video, audio or 3D. A video request gets an offer of a still
   image. On real fal that rests on a note asking the agent to do so, not on a hard block.
 - **Models are a request, not a limit.** The agent could still pick another model.
-- **With no accounts, anyone who can reach the server can use it**, though only for sample pictures. By
+- **Anyone who can reach the server can make a free photo** with your key, until `FREE_PHOTOS_USD` is spent. By
   default Next.js listens on your whole network; `npm run dev -- -H localhost` keeps it to your computer.
+- **"One image" for a free photo is a request to the agent**, not a hard block. The total budget is the limit.
+- **The one-a-day count trusts the host for the visitor's address.** A hosted copy needs a proxy that adds it to
+  `X-Forwarded-For`; without one it can be faked, and only the total budget holds.
 - **fal's own links aren't covered by sign-in.** Uploads and results also have an address on fal's servers.
   It's hard to guess, but anyone who has it may be able to open the picture.
 - **Spending limits can be passed slightly.** One request that costs more than the $0.07 held for it can go

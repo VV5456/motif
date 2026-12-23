@@ -77,6 +77,7 @@ export class TestServer {
           MAX_UPLOAD_MB: "50",
           FAL_IMAGE_MODEL: "",
           FAL_EDIT_MODEL: "",
+          FREE_PHOTOS_USD: "",
           ...env,
         },
       },
@@ -97,22 +98,31 @@ export class TestServer {
     });
   }
 
-  /** A browser with its own cookies. */
-  visitor(): Visitor {
-    return new Visitor(this.origin);
+  /** A browser with its own cookies. `address` is where it connects from. */
+  visitor(address?: string): Visitor {
+    return new Visitor(this.origin, address);
   }
 
   async signedIn(username: string): Promise<Visitor> {
     const visitor = this.visitor();
     const res = await visitor.signIn(username);
     if (res.status !== 200) throw new Error(`Couldn't sign in as ${username}: ${res.status}`);
+    visitor.account = username;
     return visitor;
   }
 }
 
 export class Visitor {
+  /** The session cookie. */
   cookie = "";
-  constructor(readonly origin: string) {}
+  /** The cookie of someone who hasn't signed in. */
+  visitorCookie = "";
+  /** The account the page was opened with, which the app's own pages send along. */
+  account: string | null = null;
+  constructor(
+    readonly origin: string,
+    readonly address?: string,
+  ) {}
 
   async send(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
     const isForm = body instanceof FormData;
@@ -120,19 +130,29 @@ export class Visitor {
       method,
       redirect: "manual",
       headers: {
-        ...(this.cookie ? { cookie: this.cookie } : {}),
+        cookie: [this.cookie, this.visitorCookie].filter(Boolean).join("; "),
+        ...(this.address ? { "x-forwarded-for": this.address } : {}),
+        ...(this.account ? { "x-motif-signed-in": this.account } : {}),
         ...(body !== undefined && !isForm ? { "content-type": "application/json" } : {}),
         ...headers,
       },
       body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
-    const set = res.headers.getSetCookie().find((c) => c.startsWith("motif_session="));
-    if (set) this.cookie = set.split(";")[0];
+    for (const set of res.headers.getSetCookie()) {
+      const cookie = set.split(";")[0];
+      const kept = cookie.endsWith("=") ? "" : cookie;
+      if (cookie.startsWith("motif_session=")) this.cookie = kept;
+      if (cookie.startsWith("motif_visitor=")) this.visitorCookie = kept;
+    }
     return res;
   }
 
   signIn(username: string, password = PASSWORD, headers?: Record<string, string>) {
     return this.send("POST", "/api/auth/login", { username, password }, headers);
+  }
+
+  async config() {
+    return (await this.send("GET", "/api/config")).json();
   }
 
   chat(text: string, extra: Record<string, unknown> = {}) {

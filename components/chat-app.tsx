@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ImagePlus, ImageIcon, Menu, Plus, X } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentArtifact, AgentMode, RefMode, TurnStatus } from "@/lib/agent/types";
@@ -9,17 +10,18 @@ import {
   mediaUrl,
   type ArtifactRefDTO,
   type AttachmentDTO,
+  type ConfigDTO,
   type ConversationSummaryDTO,
   type TurnDTO,
 } from "@/lib/api-types";
-import { ApiError, api, goToSignIn } from "@/lib/client-api";
+import { ApiError, api, goToSignIn, setAccount } from "@/lib/client-api";
 import { SampleBadge } from "./chrome";
 import { Composer, emptyDraft, type ComposerHandle, type Draft } from "./composer";
 import { MediaPanel } from "./media-panel";
 import { Sidebar } from "./sidebar";
 import { StartScreen } from "./start-screen";
 import { SendingTurn, TurnView } from "./turn-view";
-import { Button, cn } from "./ui";
+import { Button, buttonClass, cn } from "./ui";
 
 interface Payload {
   text: string;
@@ -38,13 +40,13 @@ function idFromPath(pathname: string): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
-export function ChatApp() {
+export function ChatApp({ initial }: { initial: ConfigDTO }) {
   const router = useRouter();
   const pathname = usePathname();
   const routeId = idFromPath(pathname);
 
-  const [mode, setMode] = useState<AgentMode | null>(null);
-  const [username, setUsername] = useState<string | null>(null);
+  const [config, setConfig] = useState(initial);
+  const { mode, username, freePhoto, canAddPhotos } = config;
   const [conversations, setConversations] = useState<ConversationSummaryDTO[]>([]);
   const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
   const [conv, setConv] = useState<{ id: string; title: string; mode: AgentMode | null } | null>(null);
@@ -81,16 +83,16 @@ export function ChatApp() {
     api
       .config()
       .then((c) => {
-        setMode(c.mode);
-        setUsername(c.username);
+        setAccount(c.username);
+        setConfig(c);
       })
       .catch(() => {});
   }, []);
 
   useEffect(() => {
-    refreshConfig();
+    setAccount(initial.username);
     refreshList();
-  }, [refreshConfig, refreshList]);
+  }, [initial.username, refreshList]);
 
   // When the URL moves to a chat we don't hold, reset during render, then load it.
   // (After the first send, the URL moves to the chat we just created: nothing to reset.)
@@ -213,7 +215,7 @@ export function ChatApp() {
         again: payload.again,
       });
       const here = stillHere();
-      setMode(res.mode);
+      setConfig((c) => ({ ...c, mode: res.mode, freePhoto: c.freePhoto && "used" }));
       addTurn(
         res,
         { status: "running", responseId: res.responseId, snapshot: res.snapshot, errorMessage: null },
@@ -370,8 +372,11 @@ export function ChatApp() {
   };
 
   // A chat belongs to the engine that made it; the other one can show it but not continue it.
-  const otherMode = !!(conv?.mode && mode && conv.mode !== mode);
-  const busy = running || sending || otherMode;
+  const otherMode = !!(conv?.mode && conv.mode !== mode);
+  const visiting = username === null;
+  // A free photo is a new one, so a chat that already has a picture can't go on either.
+  const freeDone = freePhoto !== null && (freePhoto !== "available" || made.length > 0);
+  const busy = running || sending || otherMode || freeDone;
   const placeholder =
     draft.refs.length > 0
       ? draft.refMode === "edit"
@@ -380,7 +385,9 @@ export function ChatApp() {
       : running
         ? active?.status === "waiting"
           ? "Answer above to continue"
-          : "Write your next message"
+          : freeDone
+            ? "Making your free photo"
+            : "Write your next message"
         : !showEmpty
           ? "What next?"
           : draft.attachments.length > 0
@@ -395,7 +402,20 @@ export function ChatApp() {
   );
 
   // A run that was already going can still be stopped, so the message box stays until it ends.
-  const composer = otherMode && !running ? (
+  const composer = freeDone && !running && !sending ? (
+    <div className={panel}>
+      <span className="min-w-52 flex-1 py-1.5">
+        {freePhoto === "gone"
+          ? "Free photos have run out for now. Sign in to make your own."
+          : conv?.mode === "live"
+            ? "That was your free photo. Sign in to make more."
+            : "Today's free photo has been used. Sign in to make more."}
+      </span>
+      <Link href="/login" className={buttonClass("primary")}>
+        Sign in
+      </Link>
+    </div>
+  ) : otherMode && !running ? (
     <div className={panel}>
       <span className="min-w-52 flex-1 py-1.5">
         {conv?.mode === "mock"
@@ -431,9 +451,17 @@ export function ChatApp() {
         stopping={stopping}
         sending={sending}
         autoFocus
+        canAddPhotos={canAddPhotos}
         glass={showEmpty}
         placeholder={placeholder}
       />
+      {visiting && showEmpty ? (
+        <p className="mt-3 px-5 text-[15px] text-pretty text-foreground/85">
+          {freePhoto === "available"
+            ? "Make 1 photo free without signing in. Sign in to make more, edit photos and keep your chats."
+            : "You'll get sample pictures for now, whatever you ask for. Sign in to keep your chats."}
+        </p>
+      ) : null}
     </>
   );
   const canShowMedia = !showEmpty && convState !== "missing" && convState !== "error";
@@ -450,7 +478,7 @@ export function ChatApp() {
       onDragOver={(e) => {
         if (!hasFiles(e)) return;
         e.preventDefault();
-        setDropping(!otherMode);
+        setDropping(!otherMode && canAddPhotos);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
@@ -541,11 +569,16 @@ export function ChatApp() {
             onIdea={pickIdea}
             menu={
               <>
-                {mode === "mock" ? <SampleBadge glass /> : null}
+                {mode === "mock" ? <SampleBadge glass className={cn(visiting && "hidden sm:block")} /> : null}
                 <Button variant="glass" aria-label="Your chats" onClick={openDrawer}>
                   <Menu className="h-5 w-5" />
-                  <span className={cn(mode === "mock" && "hidden sm:inline")}>Your chats</span>
+                  <span className={cn((mode === "mock" || visiting) && "hidden sm:inline")}>Your chats</span>
                 </Button>
+                {visiting ? (
+                  <Link href="/login" className={buttonClass("primary")}>
+                    Sign in
+                  </Link>
+                ) : null}
               </>
             }
           >
@@ -588,6 +621,11 @@ export function ChatApp() {
                 <Button size="icon" variant="ghost" aria-label="New chat" title="New chat" onClick={newChat}>
                   <Plus className="h-[22px] w-[22px]" />
                 </Button>
+                {visiting ? (
+                  <Link href="/login" className={buttonClass("primary", "md", "ml-1 hidden sm:inline-flex")}>
+                    Sign in
+                  </Link>
+                ) : null}
               </div>
             </header>
             <div
@@ -617,10 +655,18 @@ export function ChatApp() {
                 ) : null}
                 {convState === "missing" ? (
                   <div className="py-20 text-center">
-                    <p className="text-2xl font-medium tracking-tight">This chat doesn&apos;t exist anymore.</p>
-                    <Button size="lg" variant="primary" className="mt-6" onClick={newChat}>
-                      Start a new chat
-                    </Button>
+                    <p className="text-2xl font-medium tracking-tight text-balance">
+                      {visiting ? "Sign in to open this chat." : "This chat doesn\u2019t exist anymore."}
+                    </p>
+                    {visiting ? (
+                      <Link href="/login" className={buttonClass("primary", "lg", "mt-6")}>
+                        Sign in
+                      </Link>
+                    ) : (
+                      <Button size="lg" variant="primary" className="mt-6" onClick={newChat}>
+                        Start a new chat
+                      </Button>
+                    )}
                   </div>
                 ) : null}
                 {convState === "error" ? (

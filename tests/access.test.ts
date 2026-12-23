@@ -90,7 +90,7 @@ describe("access", () => {
   let ana: Visitor;
   let ben: Visitor;
   let things: Things;
-  let guestChat = "";
+  const earlierChat = "earlier-chat";
 
   before(async () => {
     server = await TestServer.start(dir);
@@ -106,25 +106,29 @@ describe("access", () => {
     assert.deepEqual(actionsInCode().sort(), Object.keys(ACTIONS).sort());
   });
 
-  it("without accounts, is open but only makes sample pictures, even with a key", async () => {
+  it("without accounts, lets visitors in but hides chats from before accounts", async () => {
+    db.prepare(
+      "INSERT INTO conversations (id, title, mode, user_id, created_at, updated_at) VALUES (?, 'Earlier', 'mock', 'guest', 1, 1)",
+    ).run(earlierChat);
     const guest = server.visitor();
-    assert.deepEqual(await (await guest.send("GET", "/api/config")).json(), { mode: "mock", username: null });
+    assert.deepEqual(await guest.config(), { mode: "live", username: null, freePhoto: "available", canAddPhotos: false });
     assert.equal((await guest.send("GET", "/")).status, 200);
-    const sent = await (await guest.chat("a red bicycle")).json();
-    assert.equal(sent.mode, "mock");
-    guestChat = sent.conversationId;
-    await guest.settled(guestChat, "completed");
+    assert.match(await (await guest.send("GET", "/login")).text(), /No accounts have been set up yet/);
+    assert.deepEqual(await (await guest.send("GET", "/api/conversations")).json(), []);
+    assert.equal((await guest.send("GET", `/api/conversations/${earlierChat}`)).status, 404);
   });
 
-  it("gives earlier chats to the first account only, and closes the app to visitors", async () => {
+  it("gives those chats to the first account only", async () => {
     assert.equal(await addAccount(db, "ana"), 1);
     assert.equal(await addAccount(db, "ben"), 0);
-    assert.equal((await server.visitor().send("GET", "/api/conversations")).status, 401);
     ana = await server.signedIn("ana");
     ben = await server.signedIn("ben");
     const list = async (v: Visitor) => (await (await v.send("GET", "/api/conversations")).json()) as { id: string }[];
-    assert.deepEqual((await list(ana)).map((c) => c.id), [guestChat]);
+    assert.deepEqual((await list(ana)).map((c) => c.id), [earlierChat]);
     assert.deepEqual(await list(ben), []);
+    assert.deepEqual(await list(server.visitor()), []);
+    assert.equal((await ana.send("GET", "/login")).headers.get("location"), "/");
+    assert.match(await (await server.visitor().send("GET", "/login")).text(), /name="password"/);
   });
 
   it("sets a cookie that scripts can't read and stores no password or session code", async () => {
@@ -159,30 +163,57 @@ describe("access", () => {
     };
   });
 
-  it("refuses every action when signed out or with a bad session", async () => {
+  it("gives someone signed out, or with a bad session, nothing that belongs to an account", async () => {
     const expired = await server.signedIn("ana");
     const hash = db.prepare("SELECT token_hash FROM sessions ORDER BY created_at DESC, rowid DESC LIMIT 1").get()!;
     db.prepare("UPDATE sessions SET expires_at = 1 WHERE token_hash = ?").run(hash.token_hash as string);
     const madeUp = server.visitor();
     madeUp.cookie = `motif_session=${"A".repeat(43)}`;
+    madeUp.account = "ana";
     const left = await server.signedIn("ana");
     const oldCookie = left.cookie;
     assert.equal((await left.send("POST", "/api/auth/logout")).status, 200);
     left.cookie = oldCookie;
+    // Another account's page, in a browser that has since signed in as Ben.
+    const switched = await server.signedIn("ben");
+    switched.account = "ana";
 
-    for (const [who, visitor] of Object.entries({ "signed out": server.visitor(), expired, madeUp, left })) {
+    // A page that was opened with an account is told to sign in again.
+    for (const [who, visitor] of Object.entries({ expired, madeUp, left, switched })) {
       for (const [name, action] of Object.entries(ACTIONS)) {
         if (action.others === "open") continue;
         const res = await action.send(visitor, things);
         assert.equal(res.status, 401, `${name} while ${who}`);
         assert.equal((await res.json()).code, "signed_out", `${name} while ${who}`);
       }
+    }
+
+    // Without that, they're a visitor, who can't reach anything of Ana's.
+    for (const v of [expired, madeUp, left]) v.account = null;
+    const visiting = server.visitor("7.7.7.7");
+    const theirs = await (await visiting.chat("a cup")).json();
+    await visiting.settled(theirs.conversationId, "completed");
+    const earlier = JSON.stringify([await ana.conversation(things.chat), await ana.conversation(things.askChat)]);
+    for (const [who, visitor] of Object.entries({ "signed out": server.visitor(), expired, madeUp, left, visiting })) {
+      for (const [name, action] of Object.entries(ACTIONS)) {
+        if (action.others === "open") continue;
+        const res = await action.send(visitor, things);
+        const text = await res.text();
+        const wanted = { "GET /api/config": 200, "GET /api/conversations": 200, "POST /api/uploads": 403, "POST /api/auth/logout": 401 };
+        assert.equal(res.status, wanted[name as keyof typeof wanted] ?? 404, `${name} while ${who}`);
+        assert.ok(!text.includes("bicycle") && !text.includes("ana"), `${name} while ${who}`);
+        if (name === "GET /api/conversations") assert.equal(JSON.parse(text).length, who === "visiting" ? 1 : 0);
+      }
+      assert.equal((await visitor.send("GET", `/api/media/${things.upload}`)).status, 404);
       for (const page of ["/", `/c/${things.chat}`]) {
         const res = await visitor.send("GET", page);
-        assert.equal(res.status, 307, `${page} while ${who}`);
-        assert.equal(res.headers.get("location"), "/login");
+        assert.equal(res.status, 200, `${page} while ${who}`);
+        assert.ok(!(await res.text()).includes("bicycle"), `${page} while ${who}`);
       }
     }
+    assert.equal(JSON.stringify([await ana.conversation(things.chat), await ana.conversation(things.askChat)]), earlier);
+    // Nor can an account reach a visitor's.
+    assert.equal((await ana.send("GET", `/api/conversations/${theirs.conversationId}`)).status, 404);
   });
 
   it("tells another user that nothing of someone else's exists, and changes nothing", async () => {

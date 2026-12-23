@@ -1,0 +1,246 @@
+// What someone can do without signing in: one free photo, inside a budget all visitors share.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { after, before, describe, it } from "node:test";
+import type { DatabaseSync } from "node:sqlite";
+import { noteFor } from "../lib/agent/preferences";
+import { TestServer, addAccount, openTestDb, removeDir, tempDir, until, type Visitor } from "./server";
+
+const freeSpent = (db: DatabaseSync) =>
+  db.prepare("SELECT COALESCE(SUM(COALESCE(cost_usd, held_usd)), 0) AS usd FROM spending WHERE user_id LIKE 'guest-%'").get()!
+    .usd as number;
+const chats = async (v: Visitor) =>
+  ((await (await v.send("GET", "/api/conversations")).json()) as { id: string }[]).map((c) => c.id);
+const approve = (v: Visitor, sent: { responseId: string; snapshot: { pending_inputs: { id: string }[] } }) =>
+  v.send("POST", `/api/responses/${sent.responseId}/answer`, {
+    inputRequestId: sent.snapshot.pending_inputs[0].id,
+    answer: { kind: "approval", decision: "approve" },
+    idempotencyKey: crypto.randomUUID(),
+  });
+const refused = async (res: Response, message: RegExp) => {
+  assert.equal(res.status, 403);
+  const body = await res.json();
+  assert.equal(body.code, "sign_in");
+  assert.match(body.error, message);
+};
+
+describe("the free photo", () => {
+  const dir = tempDir();
+  let server: TestServer;
+  let db: DatabaseSync;
+  before(async () => {
+    server = await TestServer.start(dir, { FREE_PHOTOS_USD: "5" });
+    db = openTestDb(dir);
+    await addAccount(db, "ana", 1);
+  });
+  after(async () => {
+    db.close();
+    await server.stop();
+    removeDir(dir);
+  });
+
+  it("is one real picture, which can be opened and downloaded", async () => {
+    const v = server.visitor("1.0.0.1");
+    assert.deepEqual(await v.config(), { mode: "live", username: null, freePhoto: "available", canAddPhotos: false });
+    const sent = await (await v.chat("a cup")).json();
+    assert.equal(sent.mode, "live");
+    const turn = await v.settled(sent.conversationId, "completed");
+    const image = (turn.snapshot as { artifacts: { id: string }[] }).artifacts[0].id;
+    assert.equal((await v.send("GET", `/api/media/${image}`)).status, 200);
+    assert.equal((await v.send("GET", `/api/media/${image}?download=1`)).status, 200);
+    assert.equal((await v.config()).freePhoto, "used");
+    await refused(await v.chat("another"), /free photo has been used/);
+    await refused(await v.chat("make it red", { conversationId: sent.conversationId }), /free photo has been used/);
+    await refused(await v.chat("make it red", { conversationId: sent.conversationId, artifactRefs: [image] }), /Sign in to edit/);
+    await refused(await v.upload(), /Sign in to add/);
+    await refused(await server.visitor("1.0.0.2").upload(), /Sign in to add/);
+    await refused(await server.visitor("1.0.0.2").chat("use it", { attachmentIds: ["x"] }), /Sign in to edit/);
+
+    // A day later there's another, but not for changing this one.
+    db.prepare("UPDATE free_photos SET created_at = created_at - 90000000").run();
+    assert.equal((await v.config()).freePhoto, "available");
+    await refused(await v.chat("make it red", { conversationId: sent.conversationId }), /Sign in to edit/);
+    assert.equal((await v.chat("a bowl")).status, 200);
+  });
+
+  it("can't be had again with new cookies, or from a nearby IPv6 address", async () => {
+    const first = server.visitor("2001:db8:1:2::1");
+    assert.equal((await first.chat("a cup")).status, 200);
+    await refused(await server.visitor("2001:db8:1:2:ffff::9").chat("a cup"), /has been used/);
+    await refused(await server.visitor("9.9.9.9, 2001:db8:1:2::1").chat("a cup"), /has been used/);
+    const moved = server.visitor("2001:db8:1:3::1");
+    moved.visitorCookie = first.visitorCookie;
+    await refused(await moved.chat("a cup"), /has been used/);
+    assert.equal((await server.visitor("2001:db8:1:3::1").config()).freePhoto, "available");
+  });
+
+  it("is only one, even for several sends at once", async () => {
+    const v = server.visitor("1.0.0.3");
+    const results = await Promise.all([v.chat("a cup"), v.chat("a cup"), v.chat("a cup")]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 403, 403]);
+  });
+
+  it("includes answering the agent's question", async () => {
+    const v = server.visitor("1.0.0.4");
+    const sent = await (await v.chat("[ask] first")).json();
+    assert.equal((await approve(v, sent)).status, 200);
+    await v.settled(sent.conversationId, "completed");
+    assert.equal((await v.config()).freePhoto, "used");
+  });
+
+  it("isn't used up by one that failed or was stopped before anything was made", async () => {
+    const v = server.visitor("1.0.0.5");
+    assert.equal((await v.chat("[refuse] this")).status, 502);
+    assert.equal((await v.config()).freePhoto, "available");
+    const slow = await (await v.chat("[slow] one")).json();
+    assert.equal((await v.config()).freePhoto, "used");
+    await v.send("POST", `/api/responses/${slow.responseId}/cancel`);
+    await until("it to be given back", async () => (await v.config()).freePhoto === "available");
+    for (let i = 0; i < 3; i++) assert.equal((await v.chat("[refuse] this")).status, 502);
+    // Failing on purpose doesn't go on forever either.
+    assert.equal((await v.chat("a cup")).status, 429);
+  });
+
+  it("asks the agent for one picture only", () => {
+    const context = { hasEarlierImages: false, refMode: null, again: false };
+    assert.match(noteFor({ ...context, onlyOne: true }), /Just one new image/);
+    assert.doesNotMatch(noteFor({ ...context, onlyOne: false }), /Just one new image/);
+  });
+
+  it("is private to the visitor who made it", async () => {
+    const a = server.visitor("1.0.0.6");
+    const b = server.visitor("1.0.0.7");
+    const mine = await (await a.chat("a cup")).json();
+    const turn = await a.settled(mine.conversationId, "completed");
+    const image = (turn.snapshot as { artifacts: { id: string }[] }).artifacts[0].id;
+    assert.equal((await b.chat("a bowl")).status, 200);
+    assert.ok(!(await chats(b)).includes(mine.conversationId));
+    for (const url of [`/api/conversations/${mine.conversationId}`, `/api/media/${image}`, `/api/responses/${mine.responseId}/stream`]) {
+      assert.equal((await b.send("GET", url)).status, 404, url);
+    }
+    assert.equal((await b.send("DELETE", `/api/conversations/${mine.conversationId}`)).status, 404);
+  });
+
+  it("moves into the account they sign in to, but not onto its bill", async () => {
+    const v = server.visitor("1.0.0.8");
+    const sent = await (await v.chat("a cup")).json();
+    const turn = await v.settled(sent.conversationId, "completed");
+    const image = (turn.snapshot as { artifacts: { id: string }[] }).artifacts[0].id;
+    await until("the picture to be saved", () =>
+      !!db.prepare("SELECT local_path FROM artifacts WHERE fal_artifact_id = ?").get(image)!.local_path);
+    assert.equal((await v.signIn("ana")).status, 200);
+    assert.deepEqual(await chats(v), [sent.conversationId]);
+    assert.equal((await v.send("GET", `/api/media/${image}`)).status, 200);
+    assert.equal(v.visitorCookie, "");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM spending WHERE user_id NOT LIKE 'guest-%'").get()!.n, 0);
+    // It's a chat like any other now, so it can be edited.
+    assert.equal((await v.chat("make it red", { conversationId: sent.conversationId })).status, 200);
+    await v.settled(sent.conversationId, "completed");
+    // Signing out doesn't earn another free one.
+    await v.send("POST", "/api/auth/logout");
+    assert.equal((await v.config()).freePhoto, "used");
+  });
+
+  it("moves after it has finished, if they sign in while it's being made", async () => {
+    const v = server.visitor("1.0.0.9");
+    const sent = await (await v.chat("[slow] one")).json();
+    assert.equal((await v.signIn("ana")).status, 200);
+    assert.ok(!(await chats(v)).includes(sent.conversationId));
+    const before = server.visitor("1.0.0.9");
+    before.visitorCookie = v.visitorCookie;
+    await before.send("POST", `/api/responses/${sent.responseId}/cancel`);
+    await before.settled(sent.conversationId, "cancelled");
+    assert.ok((await chats(v)).includes(sent.conversationId));
+  });
+});
+
+describe("the free photo budget", () => {
+  const dir = tempDir();
+  const unpriced = path.join(dir, "unpriced");
+  let server: TestServer;
+  let db: DatabaseSync;
+  let next = 0;
+  const visitor = () => server.visitor(`2.0.0.${++next}`);
+  before(async () => {
+    // $0.05 a picture and $0.07 held, so three fit and a fourth doesn't.
+    server = await TestServer.start(dir, { FREE_PHOTOS_USD: "0.18", FAKE_UNPRICED_FLAG: unpriced });
+    db = openTestDb(dir);
+    await addAccount(db, "ana");
+  });
+  after(async () => {
+    db.close();
+    await server.stop();
+    removeDir(dir);
+  });
+
+  it("lets go of money held for a question nobody answered", async () => {
+    const v = visitor();
+    const w = visitor();
+    const left = await (await v.chat("[ask] first")).json();
+    assert.equal((await w.chat("[ask] first")).status, 200);
+    assert.equal((await visitor().config()).freePhoto, "gone");
+    db.prepare("UPDATE spending SET created_at = created_at - 4000000").run();
+    assert.equal((await visitor().config()).freePhoto, "available");
+    // Coming back to it holds the money again.
+    assert.equal((await approve(v, left)).status, 200);
+    await v.settled(left.conversationId, "completed");
+    db.prepare("DELETE FROM spending").run();
+  });
+
+  it("is shared by all visitors, waits for prices, and never stops accounts", async () => {
+    fs.writeFileSync(unpriced, "");
+    for (let i = 0; i < 2; i++) {
+      const v = visitor();
+      const sent = await (await v.chat("a cup")).json();
+      await v.settled(sent.conversationId, "completed");
+    }
+    await until("both to be recorded", () =>
+      db.prepare("SELECT COUNT(*) AS n FROM spending WHERE finished_at IS NOT NULL").get()!.n === 2);
+    await refused(await visitor().chat("a cup"), /have run out/);
+    fs.rmSync(unpriced);
+    // Prices are in, for other visitors' photos too.
+    const third = visitor();
+    const sent = await (await third.chat("a cup")).json();
+    await third.settled(sent.conversationId, "completed");
+    await until("the price", () => Math.abs(freeSpent(db) - 0.15) < 1e-6);
+    assert.equal((await visitor().config()).freePhoto, "gone");
+    await refused(await visitor().chat("a cup"), /have run out/);
+    assert.equal((await (await server.signedIn("ana")).chat("a cup")).status, 200);
+  });
+});
+
+describe("visitors while pictures are samples", () => {
+  const dir = tempDir();
+  let server: TestServer;
+  let db: DatabaseSync;
+  before(async () => {
+    server = await TestServer.start(dir, { FAL_KEY: "" });
+    db = openTestDb(dir);
+  });
+  after(async () => {
+    db.close();
+    await server.stop();
+    removeDir(dir);
+  });
+
+  it("can try everything on a copy with no key and no accounts", async () => {
+    const v = server.visitor("3.0.0.1");
+    assert.deepEqual(await v.config(), { mode: "mock", username: null, freePhoto: null, canAddPhotos: true });
+    const photo = await (await v.upload()).json();
+    const sent = await (await v.chat("make it red", { attachmentIds: [photo.attachmentId] })).json();
+    assert.equal(sent.mode, "mock");
+    await v.settled(sent.conversationId, "completed");
+    const more = await v.chat("a cup");
+    assert.equal(more.status, 200);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM free_photos").get()!.n, 0);
+  });
+
+  it("can make more than one once there are accounts, but not add photos", async () => {
+    await addAccount(db, "ana");
+    const v = server.visitor("3.0.0.2");
+    assert.equal((await v.config()).canAddPhotos, false);
+    await refused(await v.upload(), /Sign in to add/);
+    for (let i = 0; i < 2; i++) assert.equal((await v.chat("a cup")).status, 200);
+  });
+});

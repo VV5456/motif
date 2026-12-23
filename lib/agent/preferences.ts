@@ -26,6 +26,7 @@ const AGAIN =
   "I sent this message before and would like to see another version. If it changed an image, please start from the same one as last time, not from the result. My earlier answers still apply, so there's no need to ask again.";
 const SEVERAL =
   "If I asked for several connected pieces, start with a short numbered plan, then make them in order, using the earlier ones as references so they match.";
+const ONLY_ONE = "Just one new image in total, please, even if I asked for more than one or for several versions.";
 const REPLY = [
   "When you start an image, please tell me in one short sentence which model you're using and what you're doing with it, like \"I'm using Nano Banana 2.1 to recolor the chair while keeping the original room.\"",
   "Once it's ready, please look at it and tell me in one sentence whether it matches what I asked for, and for an edit, what stayed the same.",
@@ -38,7 +39,7 @@ export function noteFor(context: TurnContext): string {
   if (context.refMode) parts.push(PICKED[context.refMode]);
   if (context.again) parts.push(AGAIN);
   else if (!context.refMode && context.hasEarlierImages) parts.push(FOLLOW_UP);
-  parts.push(SEVERAL, REPLY);
+  parts.push(context.onlyOne ? ONLY_ONE : SEVERAL, REPLY);
   return parts.join(" ");
 }
 

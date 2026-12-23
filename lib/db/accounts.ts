@@ -17,7 +17,7 @@ export const findUser = (db: DatabaseSync, username: string) =>
 export const listUsers = (db: DatabaseSync) =>
   db.prepare("SELECT * FROM users ORDER BY created_at").all() as unknown as UserRow[];
 
-/** With no accounts the app is open to anyone, but only makes sample pictures. */
+/** Until there is one, nobody can sign in, so everyone is a visitor. */
 export const hasUsers = (db: DatabaseSync) => !!db.prepare("SELECT 1 FROM users LIMIT 1").get();
 
 /** The first account takes over what was made before there were any. Returns how many chats that was. */
