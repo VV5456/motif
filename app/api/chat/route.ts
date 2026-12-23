@@ -13,16 +13,20 @@ import {
   getConversation,
   hasImages,
   linkAttachments,
+  runningCount,
   setFalConversationId,
   setTurnStarted,
   setTurnStatus,
   type TurnInput,
 } from "@/lib/db/repository";
-import { agentErrorMessage, crossSiteError, jsonError } from "@/lib/http";
+import { agentErrorMessage, crossSiteError, jsonError, slowDown } from "@/lib/http";
+import { countMessage } from "@/lib/rate-limit";
 import { ALLOWANCE_MESSAGE, canStart, hold, release } from "@/lib/spending";
 
 const MAX_TEXT = 4000;
 const MAX_ATTACHMENTS = 8;
+/** Requests one account can have running at once, across its chats. */
+const MAX_RUNNING = 3;
 const Body = z.object({
   conversationId: z.string().min(1).optional(),
   text: z.string().default(""),
@@ -103,6 +107,16 @@ export async function POST(request: Request) {
     input: [{ role: "user", content }],
     ...(existing?.fal_conversation_id ? { conversation: existing.fal_conversation_id } : {}),
   };
+
+  if (runningCount(user.id) >= MAX_RUNNING) {
+    return jsonError(
+      `You already have ${MAX_RUNNING} requests running. Wait for one to finish, or stop one.`,
+      429,
+      "slow_down",
+    );
+  }
+  const wait = countMessage(user.id);
+  if (wait !== null) return slowDown("You're sending messages too quickly.", wait);
 
   const turnId = crypto.randomUUID();
   if (live && !hold(user.id, turnId)) return jsonError(ALLOWANCE_MESSAGE, 402, "allowance");

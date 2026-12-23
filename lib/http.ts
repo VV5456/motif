@@ -14,6 +14,13 @@ export function jsonError(
   return Response.json({ error: message, code, ...saved } satisfies ApiErrorBody, { status });
 }
 
+/** Too many requests in a short time. */
+export function slowDown(what: string, seconds: number): Response {
+  const wait = seconds < 90 ? `${seconds} second${seconds === 1 ? "" : "s"}` : `${Math.ceil(seconds / 60)} minutes`;
+  const body = { error: `${what} Try again in ${wait}.`, code: "slow_down" } satisfies ApiErrorBody;
+  return Response.json(body, { status: 429, headers: { "Retry-After": String(seconds) } });
+}
+
 /**
  * Refuses requests that another website sends through the user's browser. Without this, any page
  * open while the app runs could start paid runs. Every route that changes something calls it.

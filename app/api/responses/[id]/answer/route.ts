@@ -5,7 +5,8 @@ import { turnStatusFor } from "@/lib/agent/view";
 import { ensureWatcher } from "@/lib/agent/watcher";
 import { requireUser } from "@/lib/auth/session";
 import { getConversation, getTurnByResponseId, saveTurnSnapshot } from "@/lib/db/repository";
-import { agentErrorResponse, crossSiteError, jsonError } from "@/lib/http";
+import { agentErrorResponse, crossSiteError, jsonError, slowDown } from "@/lib/http";
+import { countMessage } from "@/lib/rate-limit";
 import { ALLOWANCE_MESSAGE, canContinue } from "@/lib/spending";
 
 const Answer = z.union([
@@ -50,6 +51,10 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
     return jsonError("This chat can be viewed but not continued right now. Start a new one.", 409, "wrong_mode");
   }
 
+  if (spends) {
+    const wait = countMessage(user.id);
+    if (wait !== null) return slowDown("You're answering too quickly.", wait);
+  }
   if (spends && mode === "live" && !(await canContinue(user.id))) {
     return jsonError(ALLOWANCE_MESSAGE, 402, "allowance");
   }

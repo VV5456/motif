@@ -174,6 +174,17 @@ export function activeTurn(userId: string, conversationId: string): TurnRow | un
     .get(conversationId, userId) as TurnRow | undefined;
 }
 
+/** A run left open for half an hour has lost its connection to fal, so it no longer counts. */
+const STALE_RUN_MS = 30 * 60_000;
+
+/** Runs in progress across all of a user's chats. Ones waiting for an answer don't count. */
+export function runningCount(userId: string): number {
+  const row = db()
+    .prepare(`SELECT COUNT(*) AS n FROM turns WHERE status = 'running' AND created_at > ? AND ${OWN_CHAT}`)
+    .get(now() - STALE_RUN_MS, userId) as { n: number };
+  return row.n;
+}
+
 export function setTurnStarted(
   userId: string,
   turnId: string,

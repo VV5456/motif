@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { modeFor } from "@/lib/agent/gateway";
 import { requireUser, type CurrentUser } from "@/lib/auth/session";
-import { crossSiteError, jsonError } from "@/lib/http";
+import { crossSiteError, jsonError, slowDown } from "@/lib/http";
 import { describeError } from "@/lib/log";
+import { countUpload } from "@/lib/rate-limit";
 import { UploadError, saveFileUpload, saveUrlUpload } from "@/lib/uploads";
 
 /** Multipart `file`, or JSON `{ url }`. Returns `{ attachmentId, kind, previewUrl }`. */
@@ -11,6 +12,8 @@ export async function POST(request: Request) {
   if (refused) return refused;
   const user = await requireUser();
   if (user instanceof Response) return user;
+  const wait = countUpload(user.id);
+  if (wait !== null) return slowDown("You're adding pictures too quickly.", wait);
   try {
     const type = request.headers.get("content-type") ?? "";
     const dto = type.includes("multipart/form-data")
