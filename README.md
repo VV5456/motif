@@ -22,8 +22,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. With no key the app runs in **demo mode**: a scripted agent plays
-realistic runs with sample pictures and no credits are used. A "Demo mode" badge at the top says so.
+Open http://localhost:3000. With no accounts the app is open to anyone who can reach it, and a scripted
+agent plays realistic runs with **sample pictures**. No credits are used, and a "Sample pictures" badge
+at the top says so.
 
 ### Use the real agent
 
@@ -31,19 +32,40 @@ realistic runs with sample pictures and no credits are used. A "Demo mode" badge
 cp .env.example .env.local
 ```
 
-Open `.env.local`, put your key after `FAL_KEY=` (it needs Agent access), then restart `npm run dev`.
-The demo badge disappears. Keep the key in `.env.local` only: git ignores that file, so it never
-reaches GitHub.
+Open `.env.local` and put your key after `FAL_KEY=` (it needs Agent access). Keep the key in that file
+only: git ignores it, so it never reaches GitHub. Then make yourself an account, because real images
+always need one, and restart `npm run dev`:
 
-`AGENT_MODE=mock` forces demo mode even when a key is set, which is useful for UI work without
-spending credits. A chat stays with the mode that made it: you can open it in the other mode, but
-not continue it.
+```bash
+npm run account add yourname none
+```
+
+It asks for a password without showing it. `none` means no spending limit.
+
+`AGENT_MODE=mock` forces sample pictures even when a key is set, which is useful for UI work without
+spending credits. Users have no such switch. A chat stays with the engine that made it: you can
+always open it, but only continue it while that engine is in use.
+
+### Accounts
+
+There's no sign-up page. Whoever runs the server manages accounts from the terminal:
+
+| Command | What it does |
+| --- | --- |
+| `npm run account` | Lists the accounts, what each has spent and its limit |
+| `npm run account add <username> <limit>` | Creates one. The limit is in US dollars, or `none` |
+| `npm run account password <username>` | Sets a new password and signs it out everywhere |
+| `npm run account limit <username> <limit>` | Changes its spending limit |
+
+Once there's an account, everyone has to sign in. The first account takes over any chats made before
+that. If the database is from before accounts existed, a copy is saved next to it first.
 
 ### Other commands
 
 | Command | What it does |
 | --- | --- |
 | `npm run build`, then `npm start` | Production build and server |
+| `npm test` | Builds the app and tests accounts, limits and the key switch (about 40 seconds, no key needed) |
 | `npm run typecheck`, `npm run lint` | TypeScript and ESLint checks |
 | `npm run probe:live` | Sends one vague request with your key and saves the raw answers to `fixtures/` |
 
@@ -55,13 +77,13 @@ Put these in `.env.local`. They're read on the server only.
 
 | Variable | Purpose |
 | --- | --- |
-| `FAL_KEY` | Your fal API key, with Agent access. Without it the app runs in demo mode. |
+| `FAL_KEY` | Your fal API key, with Agent access. Without it the app makes sample pictures. |
 
 **Optional:**
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AGENT_MODE` | `auto` | `auto`, `mock` or `live`; auto means live only when `FAL_KEY` is set |
+| `AGENT_MODE` | `auto` | `auto`, `mock` or `live`; auto means live only when `FAL_KEY` is set. Real images also need an account |
 | `FAL_IMAGE_MODEL` | `fal-ai/flux/schnell` | Model to ask for when making new images |
 | `FAL_EDIT_MODEL` | `google/nano-banana-2.1/edit` | Model to ask for when editing |
 | `MOCK_SPEED` | `1` | Multiplies demo delays; `0` is instant |
@@ -70,7 +92,7 @@ Put these in `.env.local`. They're read on the server only.
 
 ## Features, and where each was tested
 
-- **Demo**: run in a real browser against the demo agent.
+- **Demo**: run in a real browser against the scripted agent that makes sample pictures.
 - **Stand-in**: run in a real browser against a local imitation of fal's API, with no network calls
   to fal. This tests the app's side only, not what fal's agent decides.
 - **Real fal**: a saved chat shows it working with a real key and paid credits. "Not confirmed" means
@@ -93,10 +115,17 @@ Put these in `.env.local`. They're read on the server only.
 | Errors with a **Try again** button: failed run, no credits, bad key, lost connection | Yes | Yes | Not confirmed |
 | Cost of each run | Example prices | Yes | Yes |
 | Saved chats, rename, delete, media panel, full-size view, download | Yes | Yes | Doesn't depend on fal |
+| Accounts, private chats and images, sign-out | Yes | Yes | Doesn't depend on fal |
+| Spending and rate limits | Rate limits only | Yes | No |
+| Sample pictures when the key stops working, real ones with a new key | Yes | Yes | No |
 
 The browser checks also covered seven screen sizes from 320 to 1920 px wide, including a phone held
 sideways, and failed on any unexpected console error. They're scripts run by hand during
-development and aren't in this repo, so there's no `npm test`.
+development and aren't in this repo.
+
+`npm test` covers accounts and limits. It starts the built app on a temporary database, with a stand-in
+for fal that blocks every other address (`tests/fake-fal.mjs`), and tries every API action signed out,
+with a bad session, as another user and as the owner. An API route without a test fails it.
 
 ## What to try
 
@@ -118,7 +147,7 @@ send it. Or type your own:
 | **Use as reference** on up to 4 images | A new image guided by them; the originals stay as they are |
 | Ask for a video, or to animate a photo | The agent says it only makes images for now and offers one |
 | Type while it's working | Your text is kept, and you can send it when the current run is done |
-| Any prompt containing the word *fail* (demo mode) | One step fails with a readable error; **Try again** works |
+| Any prompt containing the word *fail* (sample pictures) | One step fails with a readable error; **Try again** works |
 | **Stop** while it's working | The run is cancelled on the agent side |
 
 Reload mid-run and the run picks up where it was. **Your chats** (top corner) lists past
@@ -133,8 +162,7 @@ Browser (React) ──HTTP + SSE──▶ Next.js API routes ──▶ AgentGate
 ```
 
 - **One interface, two engines.** Routes depend only on `AgentGateway`
-  (`lib/agent/gateway.ts`). Mock runs when there's no `FAL_KEY`, so going live is a config
-  change, not a rewrite.
+  (`lib/agent/gateway.ts`). Each chat keeps the engine that made it, so both can run side by side.
 - **SDK shapes end to end.** Both engines emit the SDK's own `AgentResponseView`, and the
   UI renders it as is. The mock is typed against the SDK types, so if it drifts from the
   SDK, the build fails.
@@ -151,6 +179,17 @@ Browser (React) ──HTTP + SSE──▶ Next.js API routes ──▶ AgentGate
 - **Other websites can't use the app.** Every route that changes something refuses requests sent by
   another site (`crossSiteError` in `lib/http.ts`), so a page open in the same browser can't start
   paid runs.
+- **Accounts.** Passwords are salted scrypt hashes. A sign-in is a random code in a cookie that page scripts
+  can't read, and only its hash is stored. Every page and route calls one shared check
+  (`lib/auth/session.ts`), and a live connection repeats it every 15 seconds.
+- **Private by query.** Every function in `lib/db/repository.ts` takes the user's id and only touches that
+  user's rows, so someone else's chat or image is "not found".
+- **Spending limits.** $0.07 is held for each real message until fal gives the final price
+  (`lib/spending.ts`). It's stored apart from chats, so deleting one doesn't reset it.
+- **Rate limits**, in memory (`lib/rate-limit.ts`): 5 wrong passwords and then 15 minutes, 10 messages or
+  answers a minute, 3 runs at once and 20 uploads a minute per account. Stop always works.
+- **When the key stops working** (expired, refused or out of credits), everyone moves to sample pictures and
+  the server log says why. A new key and a restart bring real images back (`lib/agent/availability.ts`).
 - **One run at a time per chat.** The server refuses a second message while one is running. After a
   restart, demo runs and messages that never reached fal are marked interrupted, and live runs
   carry on.
@@ -188,20 +227,23 @@ editing model. It is a preference, not a hard limit.
 
 Each run shows its cost from the response's own `usage.cost` when there is one. Otherwise it adds up
 that run's generations from fal's `conversations.generationSummary`. fal prices a generation after
-it finishes, so the cost can take a moment to appear. In demo mode, costs are
-illustrative and marked "no credits used".
+it finishes, so the cost can take a moment to appear. On sample pictures, costs are
+illustrative and marked "nothing charged".
 
 ### Layout
 
 ```
 app/(chat)/            chat shell (shared layout, so streams survive navigation)
-app/api/               chat, responses/[id]/{stream,answer,cancel}, uploads, conversations, media, config
+app/login/             sign-in page
+app/api/               auth/{login,logout}, chat, responses/[id]/{stream,answer,cancel}, uploads, conversations, media, config
 components/            chat-app, start-screen, turn-view, agent-output, composer, sidebar, media-panel, cards/
 hooks/                 use-response-stream (EventSource, ordering, 1/2/4 s reconnect)
 lib/agent/             gateway, live, view helpers, watcher, mock/ (runtime, scenarios, router)
-lib/db/                schema + repository (Node's built-in node:sqlite)
+lib/auth/              passwords and sessions
+lib/db/                schema, repository, accounts, spending (Node's built-in node:sqlite)
 public/mock/           demo media (see below)
-scripts/               make-placeholders.sh, probe-live.ts
+scripts/               account.ts, make-placeholders.sh, probe-live.ts
+tests/                 npm test, with a stand-in for fal
 data/                  created at runtime, git-ignored
 ```
 
@@ -216,9 +258,13 @@ labelled ones instead, and **overwrites** the pictures there.
 - **Images only.** No video, image-to-video, audio or 3D. A video request gets an offer of a still
   image. On real fal that rests on a note asking the agent to do so, not on a hard block.
 - **Models are a request, not a limit.** The agent could still pick another model.
-- **No accounts.** Anyone who can reach the server can use it and spend its credits. By default Next.js
-  listens on your whole network; `npm run dev -- -H localhost` keeps it to your computer. Add
-  sign-in and rate limits before putting it online.
+- **With no accounts, anyone who can reach the server can use it**, though only for sample pictures. By
+  default Next.js listens on your whole network; `npm run dev -- -H localhost` keeps it to your computer.
+- **fal's own links aren't covered by sign-in.** Uploads and results also have an address on fal's servers.
+  It's hard to guess, but anyone who has it may be able to open the picture.
+- **Spending limits can be passed slightly.** One request that costs more than the $0.07 held for it can go
+  over. An account with a $1 limit usually stops at about $0.93, when the next hold no longer fits.
+- **No password reset by email.** Whoever runs the server sets a new one.
 - **One server only.** History is one local SQLite file, and demo runs and run tracking live in memory,
   so it doesn't suit serverless hosting or several servers.
 - **A second message waits.** It isn't queued: you send it yourself when the current run is done.
