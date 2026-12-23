@@ -58,7 +58,7 @@ async function generateImages(
     runId: mockId("run"),
     status: "queued",
     attempt: 1,
-    message: "Demo run. Nothing was sent to fal.",
+    message: "Sample run. Nothing was sent to fal.",
     requestId: mockId("req"),
   });
   const op = operation("generation", opts.label ?? `Generating ${total} images`, total);
@@ -123,7 +123,7 @@ async function makeImages(rt: ScenarioRuntime, prompt: string, again = false) {
   rt.push(
     textMessage(
       samples === MEDIA.generic
-        ? "Here are **two variations**. They're sample images, because the demo can't draw your own idea. The real agent will."
+        ? "Here are **two variations**. They're sample images, so they won't match your own idea."
         : `I used ${IMAGE_MODEL} to make **two variations**. Pick one and use **Edit this** to refine it.`,
     ),
   );

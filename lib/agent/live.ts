@@ -12,14 +12,14 @@ import { toView } from "./view";
  */
 export class LiveAgent implements AgentGateway {
   readonly mode = "live" as const;
-  private client?: FalClient;
+  private client?: { key: string; fal: FalClient };
 
   /** Made on first use, so a missing key is an error on the message and not a broken app. */
   private get fal(): FalClient {
-    if (this.client) return this.client;
     const key = process.env.FAL_KEY;
     if (!key) throw Object.assign(new Error("AGENT_MODE=live needs FAL_KEY"), { name: "MissingKeyError" });
-    return (this.client = createFalClient({ credentials: key }));
+    if (this.client?.key !== key) this.client = { key, fal: createFalClient({ credentials: key }) };
+    return this.client.fal;
   }
 
   async start(req: AgentRequest, opts: { idempotencyKey: string } & TurnContext) {
@@ -59,6 +59,16 @@ export class LiveAgent implements AgentGateway {
 
   async uploadPublic(file: Blob) {
     return this.fal.storage.upload(file);
+  }
+
+  async keyWorks() {
+    try {
+      await this.fal.agent.conversations.list({ limit: 1 });
+      return true;
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      return status !== 401 && status !== 403;
+    }
   }
 
   async generationCosts(falConversationId: string): Promise<GenerationCosts | null> {

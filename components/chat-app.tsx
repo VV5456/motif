@@ -76,7 +76,8 @@ export function ChatApp() {
       .catch(() => setListState("error"));
   }, []);
 
-  useEffect(() => {
+  // The mode can change while the page is open, so it's read again whenever a run ends or fails.
+  const refreshConfig = useCallback(() => {
     api
       .config()
       .then((c) => {
@@ -84,8 +85,12 @@ export function ChatApp() {
         setUsername(c.username);
       })
       .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshConfig();
     refreshList();
-  }, [refreshList]);
+  }, [refreshConfig, refreshList]);
 
   // When the URL moves to a chat we don't hold, reset during render, then load it.
   // (After the first send, the URL moves to the chat we just created: nothing to reset.)
@@ -142,9 +147,10 @@ export function ChatApp() {
       if (status !== "running" && status !== "waiting") {
         setStopping(false);
         refreshList();
+        refreshConfig();
       }
     },
-    [refreshList],
+    [refreshConfig, refreshList],
   );
 
   const onResults = useCallback((turnId: string, found: AgentArtifact[]) => {
@@ -171,13 +177,17 @@ export function ChatApp() {
     const addTurn = (
       saved: { conversationId: string; turnId: string },
       rest: Pick<TurnDTO, "status" | "responseId" | "snapshot" | "errorMessage">,
+      /** Null if it never got through to an engine. */
+      madeBy: AgentMode | null,
     ) => {
       refreshList();
       if (!stillHere()) return;
       if (!conv) {
         // First message of a new chat: adopt the id and update the URL without remounting.
-        setConv({ id: saved.conversationId, title: payload.text || "Image edit", mode });
+        setConv({ id: saved.conversationId, title: payload.text || "Image edit", mode: madeBy });
         window.history.replaceState(null, "", `/c/${saved.conversationId}`);
+      } else if (madeBy) {
+        setConv((c) => (c ? { ...c, mode: madeBy } : c));
       }
       setTurns((t) => [
         ...t,
@@ -203,12 +213,18 @@ export function ChatApp() {
         again: payload.again,
       });
       const here = stillHere();
-      addTurn(res, { status: "running", responseId: res.responseId, snapshot: res.snapshot, errorMessage: null });
+      setMode(res.mode);
+      addTurn(
+        res,
+        { status: "running", responseId: res.responseId, snapshot: res.snapshot, errorMessage: null },
+        res.mode,
+      );
       if (here) setActive({ turnId: res.turnId, responseId: res.responseId, status: "running" });
     } catch (err) {
+      refreshConfig();
       // The agent refused it, but the message is saved: show it in the thread with Try again.
       if (err instanceof ApiError && err.saved) {
-        addTurn(err.saved, { status: "failed", responseId: null, snapshot: null, errorMessage: err.message });
+        addTurn(err.saved, { status: "failed", responseId: null, snapshot: null, errorMessage: err.message }, null);
         return;
       }
       const message = err instanceof ApiError ? err.message : "Couldn't reach the agent.";
@@ -378,7 +394,8 @@ export function ChatApp() {
     showEmpty ? "bg-panel/90 backdrop-blur-2xl" : "bg-surface",
   );
 
-  const composer = otherMode ? (
+  // A run that was already going can still be stopped, so the message box stays until it ends.
+  const composer = otherMode && !running ? (
     <div className={panel}>
       <span className="min-w-52 flex-1 py-1.5">
         {conv?.mode === "mock"
@@ -554,7 +571,7 @@ export function ChatApp() {
                 {conv?.title ?? outgoing?.text ?? ""}
               </h1>
               <div className="flex flex-1 items-center justify-end gap-1">
-                {mode === "mock" ? <SampleBadge className="mr-1 hidden min-[380px]:block" /> : null}
+                {(conv?.mode ?? mode) === "mock" ? <SampleBadge className="mr-1 hidden min-[380px]:block" /> : null}
                 {canShowMedia ? (
                   <Button
                     size="icon"

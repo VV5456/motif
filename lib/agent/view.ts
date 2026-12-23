@@ -75,8 +75,9 @@ export function turnStatusFor(response: AgentResponse): TurnStatus {
 
 const NO_CREDITS = /exhausted balance|insufficient (balance|credits?|funds)|out of credits|no credits|top up/i;
 
-export const NO_CREDITS_MESSAGE =
-  "Your fal account is out of credits. Add credits at fal.ai/dashboard/billing and retry, or remove FAL_KEY to use demo mode.";
+/** For anyone using the app, so it says nothing about keys or billing. The server log has the reason. */
+export const PAUSED_MESSAGE =
+  "Real images aren't available right now. Start a new chat to see sample pictures instead.";
 
 export function isNoCredits(message: string | null | undefined): boolean {
   return !!message && NO_CREDITS.test(message);
@@ -86,7 +87,7 @@ export function isNoCredits(message: string | null | undefined): boolean {
 export function responseError(response: AgentResponse): string | null {
   if (turnStatusFor(response) !== "failed") return null;
   const message = response.error?.message;
-  if (isNoCredits(message)) return NO_CREDITS_MESSAGE;
+  if (isNoCredits(message)) return PAUSED_MESSAGE;
   if (message) return message;
   return response.status === "incomplete"
     ? "The agent stopped before finishing. Anything it made is kept above."

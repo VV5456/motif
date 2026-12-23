@@ -9,8 +9,9 @@ import {
   touchConversation,
   upsertArtifact,
 } from "../db/repository";
-import { recordEnd } from "../spending";
+import { recordEnd, release } from "../spending";
 import { archiveArtifact } from "../media/archiver";
+import { noteLiveEnd, noteLiveError } from "./availability";
 import { turnCostUsd } from "./cost";
 import { getGateway } from "./gateway";
 import type { AgentMode, AgentResponseView } from "./types";
@@ -68,7 +69,13 @@ async function watch(userId: string, turnId: string, responseId: string) {
     } catch (err) {
       console.warn(`[watcher] stream for ${responseId} ended with an error: ${describeError(err)}`);
       if (gateway.mode === "mock") return setTurnStatus(userId, turnId, "interrupted");
-      if (isPermanent(err)) return setTurnStatus(userId, turnId, "failed", agentErrorMessage(err).message);
+      await noteLiveError(err);
+      // Nothing more will come, so the money held for it is priced from what was seen, or let go.
+      if (isPermanent(err)) {
+        if (last) recordEnd(userId, turnId, last, null);
+        else release(userId, turnId);
+        return setTurnStatus(userId, turnId, "failed", agentErrorMessage(err).message);
+      }
       // The run is still going on fal. After the last retry the turn stays open, and
       // reopening the chat starts a new watcher.
       if (attempt >= RETRY_MS.length) return;
@@ -122,6 +129,9 @@ export async function settle(
   // Often still unpriced here; the browser asks again through /api/responses/:id/cost.
   const cost = isTerminal(snapshot) ? await turnCostUsd(snapshot, mode) : responseCostUsd(snapshot);
   saveTurnSnapshot(userId, turnId, snapshot, turnStatusFor(snapshot), cost);
-  if (mode === "live" && isTerminal(snapshot)) recordEnd(userId, turnId, snapshot, cost);
+  if (mode === "live" && isTerminal(snapshot)) {
+    recordEnd(userId, turnId, snapshot, cost);
+    noteLiveEnd(snapshot);
+  }
   touchConversation(userId, conversationId);
 }

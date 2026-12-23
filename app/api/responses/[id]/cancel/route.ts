@@ -1,3 +1,4 @@
+import { noteLiveError } from "@/lib/agent/availability";
 import { canReach, getGateway } from "@/lib/agent/gateway";
 import { MockNotFoundError } from "@/lib/agent/mock/runtime";
 import { isTerminal, turnStatusFor } from "@/lib/agent/view";
@@ -29,6 +30,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
       setTurnStatus(user.id, turn.id, "cancelled");
       return Response.json({ snapshot: null });
     }
+    if (mode === "live") await noteLiveError(err);
     return agentErrorResponse(err);
   }
 }

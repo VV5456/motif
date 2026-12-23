@@ -37,6 +37,9 @@ export interface AgentGateway {
 
   /** Live: what fal has billed so far for each generation in a conversation. Mock: null. */
   generationCosts(falConversationId: string): Promise<GenerationCosts | null>;
+
+  /** Live: a free read that is only false if fal refuses the key. Mock: true. */
+  keyWorks(): Promise<boolean>;
 }
 
 /** Where a message falls in its chat, so the agent can tell an edit from a new image. */
@@ -64,9 +67,24 @@ function configuredMode(): AgentMode {
   return process.env.FAL_KEY ? "live" : "mock";
 }
 
+/** The key fal stopped accepting. Kept with the key itself, so putting in a new one is enough to undo it. */
+const globalForPause = globalThis as unknown as { __refusedKey?: string };
+
+export const isLivePaused = () => !!process.env.FAL_KEY && globalForPause.__refusedKey === process.env.FAL_KEY;
+
+/** Moves everyone to sample pictures. Kept in memory, so a restart tries the key again. */
+export function pauseLive(reason: string): void {
+  if (isLivePaused() || !process.env.FAL_KEY) return;
+  globalForPause.__refusedKey = process.env.FAL_KEY;
+  console.warn(
+    `[fal] The key has stopped working (${reason}). New chats now show sample pictures. ` +
+      "To make real ones again, put in a new key or add credits, then restart.",
+  );
+}
+
 /** The engine for this user's next new chat. Real images need an account, even with a key set. */
 export function modeFor(user: { username: string | null }): AgentMode {
-  return user.username === null ? "mock" : configuredMode();
+  return user.username === null || isLivePaused() ? "mock" : configuredMode();
 }
 
 /** Whether runs made by this engine can be followed or changed right now. */

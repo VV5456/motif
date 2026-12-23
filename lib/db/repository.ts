@@ -100,6 +100,13 @@ export function setFalConversationId(userId: string, id: string, falId: string) 
     .run(falId, id, userId);
 }
 
+/** Only for a chat that hasn't reached either engine yet. */
+export function setConversationMode(userId: string, id: string, mode: AgentMode) {
+  db()
+    .prepare("UPDATE conversations SET mode = ? WHERE id = ? AND user_id = ? AND fal_conversation_id IS NULL")
+    .run(mode, id, userId);
+}
+
 export function setTurnCost(userId: string, turnId: string, usd: number) {
   db().prepare(`UPDATE turns SET cost_usd = ? WHERE id = ? AND ${OWN_CHAT}`).run(usd, turnId, userId);
 }
@@ -339,7 +346,7 @@ export function conversationDTO(userId: string, id: string): ConversationDTO | n
     conversation: {
       id: c.id,
       title: c.title || "Untitled chat",
-      mode: c.mode,
+      mode: c.fal_conversation_id ? c.mode : null,
       updatedAt: c.updated_at,
     },
     turns: turns.map((t) => turnDTO(userId, t)),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { noteLiveError } from "@/lib/agent/availability";
 import { getGateway, modeFor } from "@/lib/agent/gateway";
 import type { AgentInputContent, AgentRequest } from "@/lib/agent/types";
 import { ensureWatcher } from "@/lib/agent/watcher";
@@ -14,6 +15,7 @@ import {
   hasImages,
   linkAttachments,
   runningCount,
+  setConversationMode,
   setFalConversationId,
   setTurnStarted,
   setTurnStatus,
@@ -62,8 +64,9 @@ export async function POST(request: Request) {
   const existing = parsed.data.conversationId ? getConversation(user.id, parsed.data.conversationId) : undefined;
   if (parsed.data.conversationId) {
     if (!existing) return jsonError("Chat not found.", 404);
-    // Conversation and artifact ids from one engine mean nothing to the other.
-    if (existing.mode !== gateway.mode) {
+    // Conversation and artifact ids from one engine mean nothing to the other. A chat whose first
+    // message never got through has none yet, so it can still go either way.
+    if (existing.mode !== gateway.mode && existing.fal_conversation_id) {
       return jsonError(
         existing.mode === "mock"
           ? "This chat has sample pictures. Start a new chat to make real ones."
@@ -123,6 +126,7 @@ export async function POST(request: Request) {
 
   const conversationId = existing?.id ?? crypto.randomUUID();
   if (!existing) createConversation(user.id, conversationId, titleFrom(text), gateway.mode);
+  else if (existing.mode !== gateway.mode) setConversationMode(user.id, conversationId, gateway.mode);
 
   // The turn row exists before start(), with its idempotency key, so a crash can't double-run.
   const idempotencyKey = crypto.randomUUID();
@@ -148,11 +152,18 @@ export async function POST(request: Request) {
       conversationId,
       turnId,
       responseId: snapshot.id,
+      mode: gateway.mode,
       snapshot,
     } satisfies ChatResponseBody);
   } catch (err) {
-    if (live) release(user.id, turnId);
+    if (live) {
+      release(user.id, turnId);
+      await noteLiveError(err);
+    }
     const e = agentErrorMessage(err);
+    if (e.code === "paused" && !existing?.fal_conversation_id) {
+      e.message = "Real images aren't available right now. Try again to see a sample picture instead.";
+    }
     setTurnStatus(user.id, turnId, "failed", e.message);
     return jsonError(e.message, e.status, e.code, { conversationId, turnId });
   }

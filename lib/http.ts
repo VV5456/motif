@@ -1,8 +1,9 @@
 import "server-only";
 import type { ApiErrorBody } from "./api-types";
 import { describeError, redact } from "./log";
+import { isLivePaused } from "./agent/gateway";
 import { MockInputError, MockNotFoundError } from "./agent/mock/runtime";
-import { NO_CREDITS_MESSAGE, isNoCredits } from "./agent/view";
+import { PAUSED_MESSAGE, isNoCredits } from "./agent/view";
 
 export function jsonError(
   message: string,
@@ -57,15 +58,18 @@ export function agentErrorMessage(
   const { status, message, name } = (err ?? {}) as { status?: number; message?: string; name?: string };
   if (name === "MissingKeyError") {
     return error(
-      "AGENT_MODE is live, but FAL_KEY isn't set. Add it to .env.local and restart, or remove AGENT_MODE to use demo mode.",
+      "AGENT_MODE is live, but FAL_KEY isn't set. Add it to .env.local and restart, or remove AGENT_MODE to use sample pictures.",
       500,
       "no_key",
     );
   }
   // Checked before 401/403: fal can report an empty balance as a locked user.
-  if (status === 402 || isNoCredits(message)) return error(NO_CREDITS_MESSAGE, 502, "no_credits");
+  if (status === 402 || isNoCredits(message)) return error(PAUSED_MESSAGE, 502, "paused");
   if (status === 401 || status === 403) {
-    return error("Your fal key is invalid or lacks Agent access. Check FAL_KEY, or remove it to use demo mode.", 502, "bad_key");
+    // noteLiveError has already checked whether the key itself is the problem.
+    return isLivePaused()
+      ? error(PAUSED_MESSAGE, 502, "paused")
+      : error("fal refused this request. Try describing it differently.", 502, "refused");
   }
   if (opts.answering && (status === 409 || status === 422)) {
     return error("That question is no longer open. The card has been refreshed.", 409, "stale_input");

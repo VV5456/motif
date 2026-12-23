@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { noteLiveError } from "@/lib/agent/availability";
 import { canReach, getGateway, modeFor } from "@/lib/agent/gateway";
 import type { AgentAnswer } from "@/lib/agent/types";
 import { turnStatusFor } from "@/lib/agent/view";
@@ -67,6 +68,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
     ensureWatcher(user.id, turn.id, id);
     return Response.json({ snapshot });
   } catch (err) {
+    if (mode === "live") await noteLiveError(err);
     return agentErrorResponse(err, { answering: true });
   }
 }

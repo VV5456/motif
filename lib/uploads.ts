@@ -1,6 +1,7 @@
 import "server-only";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { noteLiveError } from "./agent/availability";
 import { getGateway } from "./agent/gateway";
 import type { AgentMode } from "./agent/types";
 import type { AttachmentDTO } from "./api-types";
@@ -38,9 +39,10 @@ export async function saveFileUpload(userId: string, file: File, mode: AgentMode
     publicUrl = await getGateway(mode).uploadPublic(file);
   } catch (err) {
     console.warn("[uploads] fal storage upload failed:", describeError(err));
+    if (mode === "live") await noteLiveError(err);
     const { message, status, code } = agentErrorMessage(err);
     throw new UploadError(
-      code === "transport" ? "Couldn't upload that file to fal. Check your connection and try again." : message,
+      code === "transport" || code === "paused" ? "Couldn't add that picture. Remove it and add it again." : message,
       status,
     );
   }

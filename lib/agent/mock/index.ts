@@ -99,6 +99,10 @@ export class MockAgent implements AgentGateway {
     return null;
   }
 
+  async keyWorks(): Promise<boolean> {
+    return true;
+  }
+
   async generationCosts(): Promise<null> {
     return null;
   }

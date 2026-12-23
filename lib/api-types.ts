@@ -49,7 +49,8 @@ export interface ConversationSummaryDTO {
 }
 
 export interface ConversationDTO {
-  conversation: { id: string; title: string; mode: AgentMode; updatedAt: number };
+  /** `mode` is null while nothing has reached an engine, so the chat can still use either. */
+  conversation: { id: string; title: string; mode: AgentMode | null; updatedAt: number };
   turns: TurnDTO[];
 }
 
@@ -67,6 +68,7 @@ export interface ChatResponseBody {
   conversationId: string;
   turnId: string;
   responseId: string;
+  mode: AgentMode;
   snapshot: AgentResponseView;
 }
 
