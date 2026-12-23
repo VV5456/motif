@@ -129,7 +129,7 @@ export function TurnView({
   const canRegenerate = status === "completed" && results.length > 0;
   const regenerate = () => onRegenerate(turn);
   const costText =
-    cost !== null && (demo || cost > 0) ? `Cost ${formatUsd(cost)}${demo ? " (demo, no credits used)" : ""}` : null;
+    cost !== null && (demo || cost > 0) ? `Cost ${formatUsd(cost)}${demo ? " (sample, nothing charged)" : ""}` : null;
 
   return (
     <div className="space-y-4">

@@ -1,6 +1,7 @@
-import { getGateway } from "@/lib/agent/gateway";
+import { canReach, getGateway } from "@/lib/agent/gateway";
 import { MockNotFoundError } from "@/lib/agent/mock/runtime";
 import { ensureWatcher, recordArtifacts, whenSettled } from "@/lib/agent/watcher";
+import { requireUser } from "@/lib/auth/session";
 import { getConversation, getTurnByResponseId, setTurnStatus } from "@/lib/db/repository";
 import { jsonError } from "@/lib/http";
 
@@ -11,9 +12,13 @@ const HEARTBEAT_MS = 15_000;
  * The gateway yields the current snapshot first, so reconnecting after a reload just works.
  */
 export async function GET(request: Request, ctx: RouteContext<"/api/responses/[id]/stream">) {
+  const user = await requireUser();
+  if (user instanceof Response) return user;
   const { id } = await ctx.params;
   const turn = getTurnByResponseId(id);
   if (!turn) return jsonError("Run not found.", 404);
+
+  const mode = getConversation(turn.conversation_id)?.mode ?? "mock";
 
   const encoder = new TextEncoder();
   const abort = new AbortController();
@@ -41,8 +46,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/responses/[i
         event("end", { status: turn.status, error: turn.error_message, costUsd: turn.cost_usd });
         return close();
       }
-      // A live run opened in demo mode: it can't be followed here, but it isn't lost either.
-      if (getConversation(turn.conversation_id)?.mode !== getGateway().mode) {
+      // A live run while the settings force samples: it can't be followed here, but it isn't lost either.
+      if (!canReach(mode)) {
         if (turn.last_snapshot_json) event("snapshot", JSON.parse(turn.last_snapshot_json));
         event("end", { status: "interrupted" });
         return close();
@@ -50,7 +55,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/responses/[i
 
       try {
         ensureWatcher(turn.id, id);
-        for await (const snapshot of getGateway().stream(id, abort.signal)) {
+        for await (const snapshot of getGateway(mode).stream(id, abort.signal)) {
           recordArtifacts(turn.conversation_id, turn.id, snapshot);
           event("snapshot", snapshot);
         }

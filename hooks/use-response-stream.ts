@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentResponseView } from "@/lib/agent/types";
+import { api } from "@/lib/client-api";
 
 const BACKOFF_MS = [1000, 2000, 4000];
 
@@ -68,6 +69,8 @@ export function useResponseStream(opts: {
       const retry = () => {
         source?.close();
         if (disposed) return;
+        // The browser hides why a stream was refused. If it was the sign-in, this goes there.
+        api.config().catch(() => {});
         if (attempt >= BACKOFF_MS.length) {
           setState("lost");
           return;

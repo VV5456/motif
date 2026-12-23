@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { getGateway } from "@/lib/agent/gateway";
+import { getGateway, modeFor } from "@/lib/agent/gateway";
 import type { AgentInputContent, AgentRequest } from "@/lib/agent/types";
 import { ensureWatcher } from "@/lib/agent/watcher";
 import type { ChatResponseBody } from "@/lib/api-types";
+import { requireUser } from "@/lib/auth/session";
 import {
   activeTurn,
   createConversation,
@@ -34,6 +35,8 @@ const Body = z.object({
 export async function POST(request: Request) {
   const refused = crossSiteError(request);
   if (refused) return refused;
+  const user = await requireUser();
+  if (user instanceof Response) return user;
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("Invalid request.", 400);
   const { text, attachmentIds, artifactRefs, refMode, again } = parsed.data;
@@ -47,7 +50,7 @@ export async function POST(request: Request) {
     return jsonError(`You can add up to ${MAX_ATTACHMENTS} pictures to a message. Remove some and send again.`, 400);
   }
 
-  const gateway = getGateway();
+  const gateway = getGateway(modeFor(user));
   const existing = parsed.data.conversationId ? getConversation(parsed.data.conversationId) : undefined;
   if (parsed.data.conversationId) {
     if (!existing) return jsonError("Chat not found.", 404);
@@ -55,8 +58,8 @@ export async function POST(request: Request) {
     if (existing.mode !== gateway.mode) {
       return jsonError(
         existing.mode === "mock"
-          ? "This chat was made in demo mode. Start a new chat to use the real agent."
-          : "This chat was made with the real agent. Start a new chat to use demo mode.",
+          ? "This chat has sample pictures. Start a new chat to make real ones."
+          : "This chat can be viewed but not continued right now. Start a new one.",
         409,
         "wrong_mode",
       );

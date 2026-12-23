@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { requireUser } from "@/lib/auth/session";
 import { dataDir } from "@/lib/db";
 import { getArtifactByFalId, getAttachment, getConversation, type ArtifactRow } from "@/lib/db/repository";
 import { jsonError } from "@/lib/http";
@@ -12,6 +13,8 @@ import { jsonError } from "@/lib/http";
  * a "no longer available" placeholder). With ?download=1 an artifact is saved as a named file.
  */
 export async function GET(request: Request, ctx: RouteContext<"/api/media/[id]">) {
+  const user = await requireUser();
+  if (user instanceof Response) return user;
   const { id } = await ctx.params;
   const artifact = getArtifactByFalId(id);
   const attachment = artifact ? undefined : getAttachment(id);

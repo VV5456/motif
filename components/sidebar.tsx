@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- thumbnails come from our own API */
-import { Check, ImageIcon, MessageSquare, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, ImageIcon, LogOut, MessageSquare, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import type { ConversationSummaryDTO } from "@/lib/api-types";
 import { Button, cn, timeAgo } from "./ui";
@@ -10,22 +10,27 @@ export function Sidebar({
   conversations,
   activeId,
   state,
+  username,
   onReload,
   onSelect,
   onNew,
   onClose,
   onRename,
   onDelete,
+  onSignOut,
 }: {
   conversations: ConversationSummaryDTO[];
   activeId: string | null;
   state: "loading" | "ready" | "error";
+  /** Null when the app has no accounts, so there is nothing to sign out of. */
+  username: string | null;
   onReload: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onClose: () => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
+  onSignOut: () => void;
 }) {
   return (
     <div className="flex h-full flex-col gap-3 p-3">
@@ -64,6 +69,14 @@ export function Sidebar({
           />
         ))}
       </nav>
+      {username !== null ? (
+        <div className="flex shrink-0 items-center justify-between gap-3 pl-2.5">
+          <span className="min-w-0 truncate text-[15px] text-muted-foreground">Signed in as {username}</span>
+          <Button onClick={onSignOut}>
+            <LogOut className="h-[18px] w-[18px]" /> Sign out
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

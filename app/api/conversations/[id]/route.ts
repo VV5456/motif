@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { requireUser } from "@/lib/auth/session";
 import {
   activeTurn,
   conversationDTO,
@@ -10,6 +11,8 @@ import { crossSiteError, jsonError } from "@/lib/http";
 
 /** One chat with its turns; media is addressed through /api/media. */
 export async function GET(_request: Request, ctx: RouteContext<"/api/conversations/[id]">) {
+  const user = await requireUser();
+  if (user instanceof Response) return user;
   const { id } = await ctx.params;
   const dto = conversationDTO(id);
   return dto ? Response.json(dto) : jsonError("Chat not found.", 404);
@@ -18,6 +21,8 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/conversatio
 export async function PATCH(request: Request, ctx: RouteContext<"/api/conversations/[id]">) {
   const refused = crossSiteError(request);
   if (refused) return refused;
+  const user = await requireUser();
+  if (user instanceof Response) return user;
   const { id } = await ctx.params;
   if (!getConversation(id)) return jsonError("Chat not found.", 404);
   const parsed = z
@@ -31,6 +36,8 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/conversati
 export async function DELETE(request: Request, ctx: RouteContext<"/api/conversations/[id]">) {
   const refused = crossSiteError(request);
   if (refused) return refused;
+  const user = await requireUser();
+  if (user instanceof Response) return user;
   const { id } = await ctx.params;
   if (activeTurn(id)) return jsonError("Stop the running request before deleting this chat.", 409);
   deleteConversation(id);

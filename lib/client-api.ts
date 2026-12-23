@@ -1,10 +1,11 @@
 // Browser-side calls to our own API. The browser never talks to fal.
-import type { AgentAnswer, AgentMode, AgentResponseView } from "./agent/types";
+import type { AgentAnswer, AgentResponseView } from "./agent/types";
 import type {
   ApiErrorBody,
   AttachmentDTO,
   ChatRequestBody,
   ChatResponseBody,
+  ConfigDTO,
   ConversationDTO,
   ConversationSummaryDTO,
 } from "./api-types";
@@ -31,6 +32,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const { error, code, conversationId, turnId } = body as Partial<ApiErrorBody>;
+    if (code === "signed_out") goToSignIn();
     throw new ApiError(
       error ?? `Request failed (${res.status})`,
       res.status,
@@ -41,6 +43,12 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+/** A full page load, so nothing from the old session stays on screen. */
+export function goToSignIn() {
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load on purpose
+  window.location.assign("/login");
+}
+
 const json = (body: unknown): RequestInit => ({
   method: "POST",
   headers: { "content-type": "application/json" },
@@ -48,7 +56,10 @@ const json = (body: unknown): RequestInit => ({
 });
 
 export const api = {
-  config: () => call<{ mode: AgentMode }>("/api/config"),
+  config: () => call<ConfigDTO>("/api/config"),
+  signIn: (username: string, password: string) =>
+    call<{ ok: true }>("/api/auth/login", json({ username, password })),
+  signOut: () => call<{ ok: true }>("/api/auth/logout", { method: "POST" }),
   conversations: () => call<ConversationSummaryDTO[]>("/api/conversations"),
   conversation: (id: string) => call<ConversationDTO>(`/api/conversations/${id}`),
   rename: (id: string, title: string) =>

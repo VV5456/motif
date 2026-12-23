@@ -1,6 +1,13 @@
 // Shapes the API returns to the browser. Snapshots stay in the SDK's own types.
 import type { AgentMode, AgentResponseView, RefMode, TurnStatus } from "./agent/types";
 
+export interface ConfigDTO {
+  /** "mock" means new pictures are samples. */
+  mode: AgentMode;
+  /** Null when the app has no accounts. */
+  username: string | null;
+}
+
 export type AttachmentKind = "image" | "video" | "url";
 
 export interface AttachmentDTO {

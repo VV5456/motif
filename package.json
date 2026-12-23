@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "account": "tsx --env-file-if-exists=.env.local scripts/account.ts",
     "probe:live": "tsx --env-file-if-exists=.env.local scripts/probe-live.ts"
   },
   "dependencies": {

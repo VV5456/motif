@@ -41,7 +41,7 @@ export function ApprovalCard({
       </h3>
       <p className="text-pretty">
         {request.prompt}
-        {demo ? " This is a demo, so nothing is charged." : " Nothing is made until you say yes."}
+        {demo ? " This is a sample, so nothing is charged." : " Nothing is made until you say yes."}
       </p>
       {error ? <p className="text-danger">{error}</p> : null}
       <div className="flex flex-wrap gap-2.5">

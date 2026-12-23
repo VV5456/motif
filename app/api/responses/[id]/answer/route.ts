@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { getGateway } from "@/lib/agent/gateway";
+import { canReach, getGateway, modeFor } from "@/lib/agent/gateway";
 import type { AgentAnswer } from "@/lib/agent/types";
 import { turnStatusFor } from "@/lib/agent/view";
 import { ensureWatcher } from "@/lib/agent/watcher";
-import { getTurnByResponseId, saveTurnSnapshot } from "@/lib/db/repository";
+import { requireUser } from "@/lib/auth/session";
+import { getConversation, getTurnByResponseId, saveTurnSnapshot } from "@/lib/db/repository";
 import { agentErrorResponse, crossSiteError, jsonError } from "@/lib/http";
 
 const Answer = z.union([
@@ -32,6 +33,8 @@ const Body = z.object({
 export async function POST(request: Request, ctx: RouteContext<"/api/responses/[id]/answer">) {
   const refused = crossSiteError(request);
   if (refused) return refused;
+  const user = await requireUser();
+  if (user instanceof Response) return user;
   const { id } = await ctx.params;
   const turn = getTurnByResponseId(id);
   if (!turn) return jsonError("Run not found.", 404);
@@ -39,8 +42,15 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
   if (!parsed.success) return jsonError("Invalid answer.", 400);
   const { inputRequestId, answer, idempotencyKey } = parsed.data;
 
+  const mode = getConversation(turn.conversation_id)?.mode ?? "mock";
+  // Saying no spends nothing, so it works whenever the agent can be reached at all.
+  const spends = !(answer.kind === "approval" && answer.decision === "reject");
+  if (spends ? mode === "live" && modeFor(user) !== "live" : !canReach(mode)) {
+    return jsonError("This chat can be viewed but not continued right now. Start a new one.", 409, "wrong_mode");
+  }
+
   try {
-    const snapshot = await getGateway().answer(id, inputRequestId, answer as AgentAnswer, {
+    const snapshot = await getGateway(mode).answer(id, inputRequestId, answer as AgentAnswer, {
       idempotencyKey,
     });
     saveTurnSnapshot(turn.id, snapshot, turnStatusFor(snapshot));

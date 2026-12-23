@@ -12,8 +12,8 @@ import {
   type ConversationSummaryDTO,
   type TurnDTO,
 } from "@/lib/api-types";
-import { ApiError, api } from "@/lib/client-api";
-import { DemoBadge } from "./chrome";
+import { ApiError, api, goToSignIn } from "@/lib/client-api";
+import { SampleBadge } from "./chrome";
 import { Composer, emptyDraft, type ComposerHandle, type Draft } from "./composer";
 import { MediaPanel } from "./media-panel";
 import { Sidebar } from "./sidebar";
@@ -44,6 +44,7 @@ export function ChatApp() {
   const routeId = idFromPath(pathname);
 
   const [mode, setMode] = useState<AgentMode | null>(null);
+  const [username, setUsername] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ConversationSummaryDTO[]>([]);
   const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
   const [conv, setConv] = useState<{ id: string; title: string; mode: AgentMode | null } | null>(null);
@@ -78,7 +79,10 @@ export function ChatApp() {
   useEffect(() => {
     api
       .config()
-      .then((c) => setMode(c.mode))
+      .then((c) => {
+        setMode(c.mode);
+        setUsername(c.username);
+      })
       .catch(() => {});
     refreshList();
   }, [refreshList]);
@@ -376,8 +380,8 @@ export function ChatApp() {
     <div className={panel}>
       <span className="min-w-52 flex-1 py-1.5">
         {conv?.mode === "mock"
-          ? "This chat was made in demo mode. Start a new chat to use the real agent."
-          : "This chat was made with the real agent. Start a new chat to use demo mode."}
+          ? "This chat has sample pictures. Start a new chat to make real ones."
+          : "This chat can be viewed but not continued right now. Start a new one."}
       </span>
       <Button variant="primary" onClick={newChat}>
         New chat
@@ -471,6 +475,16 @@ export function ChatApp() {
           conversations={conversations}
           activeId={conv?.id ?? null}
           state={listState}
+          username={username}
+          onSignOut={async () => {
+            try {
+              await api.signOut();
+              goToSignIn();
+            } catch {
+              setDrawer(false);
+              setSendError({ message: "Couldn't sign you out. Try again." });
+            }
+          }}
           onReload={refreshList}
           onClose={() => setDrawer(false)}
           onSelect={(id) => {
@@ -508,7 +522,7 @@ export function ChatApp() {
             onIdea={pickIdea}
             menu={
               <>
-                {mode === "mock" ? <DemoBadge glass /> : null}
+                {mode === "mock" ? <SampleBadge glass /> : null}
                 <Button variant="glass" aria-label="Your chats" onClick={openDrawer}>
                   <Menu className="h-5 w-5" />
                   <span className={cn(mode === "mock" && "hidden sm:inline")}>Your chats</span>
@@ -538,7 +552,7 @@ export function ChatApp() {
                 {conv?.title ?? outgoing?.text ?? ""}
               </h1>
               <div className="flex flex-1 items-center justify-end gap-1">
-                {mode === "mock" ? <DemoBadge className="mr-1 hidden min-[380px]:block" /> : null}
+                {mode === "mock" ? <SampleBadge className="mr-1 hidden min-[380px]:block" /> : null}
                 {canShowMedia ? (
                   <Button
                     size="icon"

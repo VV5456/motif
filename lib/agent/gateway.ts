@@ -56,21 +56,30 @@ export interface GenerationCosts {
   settling: boolean;
 }
 
-export function resolveMode(): AgentMode {
+/** What the settings allow, before looking at who is asking. */
+function configuredMode(): AgentMode {
   const mode = process.env.AGENT_MODE ?? "auto";
   if (mode === "live") return "live";
   if (mode === "mock") return "mock";
   return process.env.FAL_KEY ? "live" : "mock";
 }
 
-// One gateway per server process. Kept on globalThis so dev hot reloads don't
-// drop in-flight mock runs.
-const globalForGateway = globalThis as unknown as { __agentGateway?: AgentGateway };
+/** The engine for this user's next new chat. Real images need an account, even with a key set. */
+export function modeFor(user: { username: string | null }): AgentMode {
+  return user.username === null ? "mock" : configuredMode();
+}
 
-export function getGateway(): AgentGateway {
-  if (!globalForGateway.__agentGateway) {
-    globalForGateway.__agentGateway =
-      resolveMode() === "live" ? new LiveAgent() : new MockAgent();
-  }
-  return globalForGateway.__agentGateway;
+/** Whether runs made by this engine can be followed or changed right now. */
+export function canReach(mode: AgentMode): boolean {
+  return mode === "mock" || configuredMode() === "live";
+}
+
+// One of each per server process. Kept on globalThis so dev hot reloads don't
+// drop in-flight mock runs.
+const globalForGateway = globalThis as unknown as { __gateways?: Partial<Record<AgentMode, AgentGateway>> };
+
+/** A chat stays with the engine that made it, so both can be in use at once. */
+export function getGateway(mode: AgentMode): AgentGateway {
+  const gateways = (globalForGateway.__gateways ??= {});
+  return (gateways[mode] ??= mode === "live" ? new LiveAgent() : new MockAgent());
 }

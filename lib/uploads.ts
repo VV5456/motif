@@ -2,6 +2,7 @@ import "server-only";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getGateway } from "./agent/gateway";
+import type { AgentMode } from "./agent/types";
 import type { AttachmentDTO } from "./api-types";
 import { dataDir, db } from "./db";
 import { attachmentDTO, createAttachment, getAttachment } from "./db/repository";
@@ -19,7 +20,7 @@ export class UploadError extends Error {
 const maxBytes = () => Number(process.env.MAX_UPLOAD_MB ?? "50") * 1024 * 1024;
 
 /** Saves a file locally; in live mode also uploads it to fal storage for a public URL. */
-export async function saveFileUpload(file: File): Promise<AttachmentDTO> {
+export async function saveFileUpload(file: File, mode: AgentMode): Promise<AttachmentDTO> {
   const mime = file.type || "application/octet-stream";
   if (!mime.startsWith("image/")) throw new UploadError("Only images can be attached.");
   if (file.size > maxBytes()) {
@@ -33,7 +34,7 @@ export async function saveFileUpload(file: File): Promise<AttachmentDTO> {
 
   let publicUrl: string | null = null;
   try {
-    publicUrl = await getGateway().uploadPublic(file);
+    publicUrl = await getGateway(mode).uploadPublic(file);
   } catch (err) {
     console.warn("[uploads] fal storage upload failed:", err);
     const { message, status, code } = agentErrorMessage(err);

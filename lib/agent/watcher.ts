@@ -1,6 +1,7 @@
 import "server-only";
 import {
   getArtifactByFalId,
+  getConversation,
   getTurn,
   saveTurnSnapshot,
   setFalConversationId,
@@ -11,7 +12,7 @@ import {
 import { archiveArtifact } from "../media/archiver";
 import { turnCostUsd } from "./cost";
 import { getGateway } from "./gateway";
-import type { AgentResponseView } from "./types";
+import type { AgentMode, AgentResponseView } from "./types";
 import { agentErrorMessage } from "../http";
 import { artifactFile, artifactMedia, isStopped, isTerminal, responseCostUsd, turnStatusFor } from "./view";
 
@@ -42,9 +43,10 @@ export async function whenSettled(responseId: string, ms: number): Promise<void>
 }
 
 async function watch(turnId: string, responseId: string) {
-  const gateway = getGateway();
   const turn = getTurn(turnId);
-  if (!turn) return;
+  const mode = turn && getConversation(turn.conversation_id)?.mode;
+  if (!turn || !mode) return;
+  const gateway = getGateway(mode);
   let lastPhase = "";
   let last: AgentResponseView | null = null;
   let attempt = 0;
@@ -59,7 +61,7 @@ async function watch(turnId: string, responseId: string) {
           saveTurnSnapshot(turnId, snapshot, turnStatusFor(snapshot));
         }
       }
-      if (last && isStopped(last)) await settle(turn.conversation_id, turnId, last);
+      if (last && isStopped(last)) await settle(turn.conversation_id, turnId, last, mode);
       return;
     } catch (err) {
       console.warn(`[watcher] stream for ${responseId} ended with an error:`, err);
@@ -101,10 +103,10 @@ export function recordArtifacts(conversationId: string, turnId: string, snapshot
   }
 }
 
-async function settle(conversationId: string, turnId: string, snapshot: AgentResponseView) {
+async function settle(conversationId: string, turnId: string, snapshot: AgentResponseView, mode: AgentMode) {
   setFalConversationId(conversationId, snapshot.fal.conversation_id);
   // Often still unpriced here; the browser asks again through /api/responses/:id/cost.
-  const cost = isTerminal(snapshot) ? await turnCostUsd(snapshot) : responseCostUsd(snapshot);
+  const cost = isTerminal(snapshot) ? await turnCostUsd(snapshot, mode) : responseCostUsd(snapshot);
   saveTurnSnapshot(turnId, snapshot, turnStatusFor(snapshot), cost);
   touchConversation(conversationId);
 }

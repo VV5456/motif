@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { modeFor } from "@/lib/agent/gateway";
+import type { AgentMode } from "@/lib/agent/types";
+import { requireUser } from "@/lib/auth/session";
 import { crossSiteError, jsonError } from "@/lib/http";
 import { UploadError, saveFileUpload, saveUrlUpload } from "@/lib/uploads";
 
@@ -6,10 +9,12 @@ import { UploadError, saveFileUpload, saveUrlUpload } from "@/lib/uploads";
 export async function POST(request: Request) {
   const refused = crossSiteError(request);
   if (refused) return refused;
+  const user = await requireUser();
+  if (user instanceof Response) return user;
   try {
     const type = request.headers.get("content-type") ?? "";
     const dto = type.includes("multipart/form-data")
-      ? await fromForm(request)
+      ? await fromForm(request, modeFor(user))
       : await fromJson(request);
     return Response.json({
       attachmentId: dto.id,
@@ -25,11 +30,11 @@ export async function POST(request: Request) {
   }
 }
 
-async function fromForm(request: Request) {
+async function fromForm(request: Request, mode: AgentMode) {
   const form = await request.formData();
   const file = form.get("file");
   if (!(file instanceof File)) throw new UploadError("No file was sent.");
-  return saveFileUpload(file);
+  return saveFileUpload(file, mode);
 }
 
 async function fromJson(request: Request) {
