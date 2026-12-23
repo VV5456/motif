@@ -7,6 +7,7 @@ import type { AttachmentDTO } from "./api-types";
 import { dataDir, db } from "./db";
 import { attachmentDTO, createAttachment, getAttachment } from "./db/repository";
 import { agentErrorMessage } from "./http";
+import { describeError } from "./log";
 
 export class UploadError extends Error {
   constructor(
@@ -20,7 +21,7 @@ export class UploadError extends Error {
 const maxBytes = () => Number(process.env.MAX_UPLOAD_MB ?? "50") * 1024 * 1024;
 
 /** Saves a file locally; in live mode also uploads it to fal storage for a public URL. */
-export async function saveFileUpload(file: File, mode: AgentMode): Promise<AttachmentDTO> {
+export async function saveFileUpload(userId: string, file: File, mode: AgentMode): Promise<AttachmentDTO> {
   const mime = file.type || "application/octet-stream";
   if (!mime.startsWith("image/")) throw new UploadError("Only images can be attached.");
   if (file.size > maxBytes()) {
@@ -36,7 +37,7 @@ export async function saveFileUpload(file: File, mode: AgentMode): Promise<Attac
   try {
     publicUrl = await getGateway(mode).uploadPublic(file);
   } catch (err) {
-    console.warn("[uploads] fal storage upload failed:", err);
+    console.warn("[uploads] fal storage upload failed:", describeError(err));
     const { message, status, code } = agentErrorMessage(err);
     throw new UploadError(
       code === "transport" ? "Couldn't upload that file to fal. Check your connection and try again." : message,
@@ -44,7 +45,7 @@ export async function saveFileUpload(file: File, mode: AgentMode): Promise<Attac
     );
   }
 
-  createAttachment({
+  createAttachment(userId, {
     id,
     kind: "image",
     local_path: relative,
@@ -52,11 +53,11 @@ export async function saveFileUpload(file: File, mode: AgentMode): Promise<Attac
     mime_type: mime,
     name: file.name.slice(0, 200),
   });
-  return attachmentDTO(getAttachment(id)!);
+  return attachmentDTO(getAttachment(userId, id)!);
 }
 
 /** A pasted link. Only http(s); the server never fetches it, fal does. */
-export function saveUrlUpload(raw: string): AttachmentDTO {
+export function saveUrlUpload(userId: string, raw: string): AttachmentDTO {
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -70,7 +71,7 @@ export function saveUrlUpload(raw: string): AttachmentDTO {
   const lower = url.pathname.toLowerCase();
   if (/\.(mp4|webm|mov)$/.test(lower)) throw new UploadError("Only images can be attached.");
   const mime = /\.(png|jpe?g|webp|gif|avif)$/.test(lower) ? "image/*" : null;
-  createAttachment({
+  createAttachment(userId, {
     id,
     kind: "url",
     local_path: null,
@@ -78,5 +79,5 @@ export function saveUrlUpload(raw: string): AttachmentDTO {
     mime_type: mime,
     name: url.hostname + url.pathname.slice(0, 80),
   });
-  return attachmentDTO(getAttachment(id)!);
+  return attachmentDTO(getAttachment(userId, id)!);
 }

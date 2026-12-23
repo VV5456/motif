@@ -10,13 +10,13 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/responses/[
   const user = await requireUser();
   if (user instanceof Response) return user;
   const { id } = await ctx.params;
-  const turn = getTurnByResponseId(id);
+  const turn = getTurnByResponseId(user.id, id);
   if (!turn) return jsonError("Run not found.", 404);
   let costUsd = turn.cost_usd;
-  const mode = getConversation(turn.conversation_id)?.mode ?? "mock";
+  const mode = getConversation(user.id, turn.conversation_id)?.mode ?? "mock";
   if (costUsd === null && turn.last_snapshot_json && canReach(mode)) {
     costUsd = await turnCostUsd(JSON.parse(turn.last_snapshot_json) as AgentResponseView, mode);
-    if (costUsd !== null) setTurnCost(turn.id, costUsd);
+    if (costUsd !== null) setTurnCost(user.id, turn.id, costUsd);
   }
   return Response.json({ costUsd });
 }

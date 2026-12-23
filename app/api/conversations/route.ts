@@ -5,5 +5,5 @@ import { listConversations } from "@/lib/db/repository";
 export async function GET() {
   const user = await requireUser();
   if (user instanceof Response) return user;
-  return Response.json(listConversations());
+  return Response.json(listConversations(user.id));
 }

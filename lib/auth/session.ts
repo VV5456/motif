@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { db } from "../db";
+import { GUEST_ID, db } from "../db";
 import { addSession, findUser, hasUsers, removeSession, sessionUser } from "../db/accounts";
 import { jsonError } from "../http";
 import { hashPassword, verifyPassword } from "./password";
@@ -18,8 +18,6 @@ export interface CurrentUser {
   sessionHash: string | null;
 }
 
-/** Owns everything made while the app has no accounts. The first account takes it over. */
-export const GUEST_ID = "guest";
 const GUEST: CurrentUser = { id: GUEST_ID, username: null, sessionHash: null };
 
 /** Only this hash is stored, so a copied database can't be used to sign in. */

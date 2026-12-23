@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentResponseView } from "@/lib/agent/types";
-import { api } from "@/lib/client-api";
+import { api, goToSignIn } from "@/lib/client-api";
 
 const BACKOFF_MS = [1000, 2000, 4000];
 
@@ -65,6 +65,11 @@ export function useResponseStream(opts: {
         source?.close();
         setState("idle");
         onEndRef.current(latest.current, end);
+      });
+      // Signed out in another tab. The run itself carries on, and its result is saved.
+      source.addEventListener("signed_out", () => {
+        source?.close();
+        goToSignIn();
       });
       const retry = () => {
         source?.close();

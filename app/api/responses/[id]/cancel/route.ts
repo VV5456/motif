@@ -13,19 +13,19 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
   const user = await requireUser();
   if (user instanceof Response) return user;
   const { id } = await ctx.params;
-  const turn = getTurnByResponseId(id);
+  const turn = getTurnByResponseId(user.id, id);
   if (!turn) return jsonError("Run not found.", 404);
-  const mode = getConversation(turn.conversation_id)?.mode ?? "mock";
+  const mode = getConversation(user.id, turn.conversation_id)?.mode ?? "mock";
   if (!canReach(mode)) return jsonError("This run can't be reached right now.", 409, "wrong_mode");
   try {
     const snapshot = await getGateway(mode).cancel(id);
-    saveTurnSnapshot(turn.id, snapshot, turnStatusFor(snapshot));
+    saveTurnSnapshot(user.id, turn.id, snapshot, turnStatusFor(snapshot));
     // A run waiting for an answer has no watcher, so start one to record the final state.
-    if (!isTerminal(snapshot)) ensureWatcher(turn.id, id);
+    if (!isTerminal(snapshot)) ensureWatcher(user.id, turn.id, id);
     return Response.json({ snapshot });
   } catch (err) {
     if (err instanceof MockNotFoundError) {
-      setTurnStatus(turn.id, "cancelled");
+      setTurnStatus(user.id, turn.id, "cancelled");
       return Response.json({ snapshot: null });
     }
     return agentErrorResponse(err);

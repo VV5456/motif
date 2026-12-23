@@ -75,6 +75,23 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 `;
 
+/** Owns everything made while the app has no accounts. The first account takes it over. */
+export const GUEST_ID = "guest";
+
+/** Chats and uploads from before accounts existed go to the guest, after a copy is saved. */
+function addOwners(conn: DatabaseSync, dir: string) {
+  const missing = (["conversations", "attachments"] as const).filter(
+    (table) => !conn.prepare(`PRAGMA table_info(${table})`).all().some((column) => column.name === "user_id"),
+  );
+  if (missing.length > 0 && conn.prepare("SELECT 1 FROM conversations LIMIT 1").get()) {
+    conn.prepare("VACUUM INTO ?").run(path.join(dir, `app-before-accounts-${Date.now()}.db`));
+  }
+  for (const table of missing) {
+    conn.exec(`ALTER TABLE ${table} ADD COLUMN user_id TEXT NOT NULL DEFAULT '${GUEST_ID}'`);
+  }
+  conn.exec("CREATE INDEX IF NOT EXISTS conversations_user ON conversations(user_id, updated_at)");
+}
+
 export function openDatabase(): DatabaseSync {
   const dir = dataDir();
   fs.mkdirSync(path.join(dir, "media"), { recursive: true });
@@ -83,5 +100,6 @@ export function openDatabase(): DatabaseSync {
   // The account command can write while the app runs, so wait for a lock instead of failing.
   conn.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   conn.exec(SCHEMA);
+  addOwners(conn, dir);
   return conn;
 }

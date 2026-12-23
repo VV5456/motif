@@ -14,6 +14,7 @@ import { turnCostUsd } from "./cost";
 import { getGateway } from "./gateway";
 import type { AgentMode, AgentResponseView } from "./types";
 import { agentErrorMessage } from "../http";
+import { describeError } from "../log";
 import { artifactFile, artifactMedia, isStopped, isTerminal, responseCostUsd, turnStatusFor } from "./view";
 
 /** Waits between attempts when a live stream breaks; any new snapshot starts the list over. */
@@ -27,11 +28,11 @@ const watchers = (globalForWatchers.__watchers ??= new Map());
  * as they appear (and archives them), saves the snapshot whenever the phase changes,
  * and settles cost when the response stops. The SSE route only relays.
  */
-export function ensureWatcher(turnId: string, responseId: string): void {
+export function ensureWatcher(userId: string, turnId: string, responseId: string): void {
   if (watchers.has(responseId)) return;
   watchers.set(
     responseId,
-    watch(turnId, responseId).finally(() => watchers.delete(responseId)),
+    watch(userId, turnId, responseId).finally(() => watchers.delete(responseId)),
   );
 }
 
@@ -42,9 +43,9 @@ export async function whenSettled(responseId: string, ms: number): Promise<void>
   clearTimeout(timer);
 }
 
-async function watch(turnId: string, responseId: string) {
-  const turn = getTurn(turnId);
-  const mode = turn && getConversation(turn.conversation_id)?.mode;
+async function watch(userId: string, turnId: string, responseId: string) {
+  const turn = getTurn(userId, turnId);
+  const mode = turn && getConversation(userId, turn.conversation_id)?.mode;
   if (!turn || !mode) return;
   const gateway = getGateway(mode);
   let lastPhase = "";
@@ -55,18 +56,18 @@ async function watch(turnId: string, responseId: string) {
       for await (const snapshot of gateway.stream(responseId)) {
         if (last && snapshot.fal.sequence_number > last.fal.sequence_number) attempt = 0;
         last = snapshot;
-        recordArtifacts(turn.conversation_id, turnId, snapshot);
+        recordArtifacts(userId, turn.conversation_id, turnId, snapshot);
         if (snapshot.fal.phase !== lastPhase) {
           lastPhase = snapshot.fal.phase;
-          saveTurnSnapshot(turnId, snapshot, turnStatusFor(snapshot));
+          saveTurnSnapshot(userId, turnId, snapshot, turnStatusFor(snapshot));
         }
       }
-      if (last && isStopped(last)) await settle(turn.conversation_id, turnId, last, mode);
+      if (last && isStopped(last)) await settle(userId, turn.conversation_id, turnId, last, mode);
       return;
     } catch (err) {
-      console.warn(`[watcher] stream for ${responseId} ended with an error:`, err);
-      if (gateway.mode === "mock") return setTurnStatus(turnId, "interrupted");
-      if (isPermanent(err)) return setTurnStatus(turnId, "failed", agentErrorMessage(err).message);
+      console.warn(`[watcher] stream for ${responseId} ended with an error: ${describeError(err)}`);
+      if (gateway.mode === "mock") return setTurnStatus(userId, turnId, "interrupted");
+      if (isPermanent(err)) return setTurnStatus(userId, turnId, "failed", agentErrorMessage(err).message);
       // The run is still going on fal. After the last retry the turn stays open, and
       // reopening the chat starts a new watcher.
       if (attempt >= RETRY_MS.length) return;
@@ -82,12 +83,17 @@ function isPermanent(err: unknown): boolean {
 }
 
 /** Idempotent. Must run before a snapshot reaches the browser, which loads media by artifact id. */
-export function recordArtifacts(conversationId: string, turnId: string, snapshot: AgentResponseView) {
+export function recordArtifacts(
+  userId: string,
+  conversationId: string,
+  turnId: string,
+  snapshot: AgentResponseView,
+) {
   for (const art of snapshot.artifacts) {
     const media = artifactMedia(art);
     const file = artifactFile(art);
     if (!media || !file) continue;
-    const inserted = upsertArtifact({
+    const inserted = upsertArtifact(userId, {
       id: crypto.randomUUID(),
       conversation_id: conversationId,
       turn_id: turnId,
@@ -97,16 +103,22 @@ export function recordArtifacts(conversationId: string, turnId: string, snapshot
       remote_url: file.url,
     });
     if (inserted) {
-      const row = getArtifactByFalId(art.id);
-      if (row) void archiveArtifact(row);
+      const row = getArtifactByFalId(userId, art.id);
+      if (row) void archiveArtifact(userId, row);
     }
   }
 }
 
-async function settle(conversationId: string, turnId: string, snapshot: AgentResponseView, mode: AgentMode) {
-  setFalConversationId(conversationId, snapshot.fal.conversation_id);
+async function settle(
+  userId: string,
+  conversationId: string,
+  turnId: string,
+  snapshot: AgentResponseView,
+  mode: AgentMode,
+) {
+  setFalConversationId(userId, conversationId, snapshot.fal.conversation_id);
   // Often still unpriced here; the browser asks again through /api/responses/:id/cost.
   const cost = isTerminal(snapshot) ? await turnCostUsd(snapshot, mode) : responseCostUsd(snapshot);
-  saveTurnSnapshot(turnId, snapshot, turnStatusFor(snapshot), cost);
-  touchConversation(conversationId);
+  saveTurnSnapshot(userId, turnId, snapshot, turnStatusFor(snapshot), cost);
+  touchConversation(userId, conversationId);
 }

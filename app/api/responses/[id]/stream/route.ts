@@ -1,9 +1,10 @@
 import { canReach, getGateway } from "@/lib/agent/gateway";
 import { MockNotFoundError } from "@/lib/agent/mock/runtime";
 import { ensureWatcher, recordArtifacts, whenSettled } from "@/lib/agent/watcher";
-import { requireUser } from "@/lib/auth/session";
+import { requireUser, stillSignedIn } from "@/lib/auth/session";
 import { getConversation, getTurnByResponseId, setTurnStatus } from "@/lib/db/repository";
 import { jsonError } from "@/lib/http";
+import { describeError } from "@/lib/log";
 
 const HEARTBEAT_MS = 15_000;
 
@@ -15,10 +16,10 @@ export async function GET(request: Request, ctx: RouteContext<"/api/responses/[i
   const user = await requireUser();
   if (user instanceof Response) return user;
   const { id } = await ctx.params;
-  const turn = getTurnByResponseId(id);
+  const turn = getTurnByResponseId(user.id, id);
   if (!turn) return jsonError("Run not found.", 404);
 
-  const mode = getConversation(turn.conversation_id)?.mode ?? "mock";
+  const mode = getConversation(user.id, turn.conversation_id)?.mode ?? "mock";
 
   const encoder = new TextEncoder();
   const abort = new AbortController();
@@ -32,7 +33,13 @@ export async function GET(request: Request, ctx: RouteContext<"/api/responses/[i
       };
       const event = (name: string, data: unknown) =>
         send(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
-      const heartbeat = setInterval(() => send(": keep-alive\n\n"), HEARTBEAT_MS);
+      // Signing in is checked when the stream opens, so it's checked again for as long as it stays open.
+      const heartbeat = setInterval(() => {
+        if (stillSignedIn(user)) return send(": keep-alive\n\n");
+        event("signed_out", {});
+        abort.abort();
+        close();
+      }, HEARTBEAT_MS);
       const close = () => {
         if (closed) return;
         clearInterval(heartbeat);
@@ -54,22 +61,22 @@ export async function GET(request: Request, ctx: RouteContext<"/api/responses/[i
       }
 
       try {
-        ensureWatcher(turn.id, id);
+        ensureWatcher(user.id, turn.id, id);
         for await (const snapshot of getGateway(mode).stream(id, abort.signal)) {
-          recordArtifacts(turn.conversation_id, turn.id, snapshot);
+          recordArtifacts(user.id, turn.conversation_id, turn.id, snapshot);
           event("snapshot", snapshot);
         }
         // Live cost can need one more call to fal after the run ends, so give it a moment.
         await whenSettled(id, 5_000);
-        event("end", { status: "stopped", costUsd: getTurnByResponseId(id)?.cost_usd ?? null });
+        event("end", { status: "stopped", costUsd: getTurnByResponseId(user.id, id)?.cost_usd ?? null });
       } catch (err) {
         if (abort.signal.aborted) return close();
         if (err instanceof MockNotFoundError) {
-          setTurnStatus(turn.id, "interrupted");
+          setTurnStatus(user.id, turn.id, "interrupted");
           if (turn.last_snapshot_json) event("snapshot", JSON.parse(turn.last_snapshot_json));
           event("end", { status: "interrupted" });
         } else {
-          console.warn(`[stream] ${id}:`, err);
+          console.warn(`[stream] ${id}: ${describeError(err)}`);
           event("stream_error", { error: "Lost the connection to the agent. Reconnecting…" });
         }
       }

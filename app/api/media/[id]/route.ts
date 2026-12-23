@@ -16,17 +16,17 @@ export async function GET(request: Request, ctx: RouteContext<"/api/media/[id]">
   const user = await requireUser();
   if (user instanceof Response) return user;
   const { id } = await ctx.params;
-  const artifact = getArtifactByFalId(id);
-  const attachment = artifact ? undefined : getAttachment(id);
+  const artifact = getArtifactByFalId(user.id, id);
+  const attachment = artifact ? undefined : getAttachment(user.id, id);
   const localPath = artifact?.local_path ?? attachment?.local_path ?? null;
   const mime = artifact?.mime_type ?? attachment?.mime_type ?? "application/octet-stream";
 
   const save = artifact && new URL(request.url).searchParams.has("download");
-  const saveAs: Record<string, string> = save ? { "Content-Disposition": `attachment; filename="${fileName(artifact, mime)}"` } : {};
+  const saveAs: Record<string, string> = save ? { "Content-Disposition": `attachment; filename="${fileName(user.id, artifact, mime)}"` } : {};
 
   if (localPath) {
     const full = path.join(/*turbopackIgnore: true*/ dataDir(), localPath);
-    if (fs.existsSync(/*turbopackIgnore: true*/ full)) return serveFile(request, full, mime, saveAs);
+    if (fs.existsSync(/*turbopackIgnore: true*/ full)) return serveFile(request, id, full, mime, saveAs);
   }
   const remote = artifact?.remote_url ?? attachment?.public_url;
   if (remote && save) {
@@ -40,25 +40,30 @@ export async function GET(request: Request, ctx: RouteContext<"/api/media/[id]">
 }
 
 /** Named after the chat, such as "a-red-bicycle-4d1g.png". */
-function fileName(artifact: ArtifactRow, mime: string): string {
-  const title = getConversation(artifact.conversation_id)?.title ?? "";
+function fileName(userId: string, artifact: ArtifactRow, mime: string): string {
+  const title = getConversation(userId, artifact.conversation_id)?.title ?? "";
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
   const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4" }[mime];
   return `${slug || "motif"}-${artifact.fal_artifact_id.slice(-4)}${ext ? `.${ext}` : ""}`;
 }
 
 /** Streams a file, honouring Range so videos can seek. */
-function serveFile(request: Request, file: string, mime: string, extra: Record<string, string>) {
+function serveFile(request: Request, id: string, file: string, mime: string, extra: Record<string, string>) {
   const size = fs.statSync(file).size;
+  // A file never changes under its id.
+  const etag = `"${id}"`;
   const headers = {
     "Content-Type": mime,
     "Accept-Ranges": "bytes",
-    "Cache-Control": "private, max-age=31536000, immutable",
+    // The browser keeps its copy but asks each time, so it isn't shown after signing out.
+    "Cache-Control": "private, no-cache",
+    ETag: etag,
     // An SVG can hold scripts, which would run with this app's access if opened on its own.
     "Content-Security-Policy": "sandbox; script-src 'none'",
     "X-Content-Type-Options": "nosniff",
     ...extra,
   };
+  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
   const range = request.headers.get("range")?.match(/bytes=(\d*)-(\d*)/);
   if (range && (range[1] || range[2])) {
     // "bytes=-500" means the last 500 bytes.

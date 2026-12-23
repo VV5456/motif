@@ -1,5 +1,6 @@
 import "server-only";
 import type { ApiErrorBody } from "./api-types";
+import { describeError, redact } from "./log";
 import { MockInputError, MockNotFoundError } from "./agent/mock/runtime";
 import { NO_CREDITS_MESSAGE, isNoCredits } from "./agent/view";
 
@@ -64,9 +65,9 @@ export function agentErrorMessage(
   }
   if (status === 404) return error("fal no longer has this run. Retry to run it again.", 502, "not_found");
   if (status === 429) return error("fal is busy right now. Wait a moment and retry.", 502, "rate_limited");
-  console.error("[agent] request failed:", err);
+  console.error("[agent] request failed:", describeError(err));
   if (status && status >= 400 && status < 500 && message) {
-    return error(`fal couldn't accept this request: ${message}`, 502, "rejected");
+    return error(`fal couldn't accept this request: ${redact(message)}`, 502, "rejected");
   }
   return error("Couldn't reach the agent. Check your connection and retry.", 502, "transport");
 }

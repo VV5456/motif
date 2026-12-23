@@ -2,6 +2,7 @@ import "server-only";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { dataDir } from "../db";
+import { describeError } from "../log";
 import { setArtifactLocalPath, type ArtifactRow } from "../db/repository";
 
 const EXT: Record<string, string> = {
@@ -20,7 +21,7 @@ const inFlight = new Set<string>();
  * Copies a generated file to data/media so history never depends on expiring fal URLs.
  * Mock artifacts point at /mock/... in public/; live ones are fetched over https.
  */
-export async function archiveArtifact(row: ArtifactRow): Promise<void> {
+export async function archiveArtifact(userId: string, row: ArtifactRow): Promise<void> {
   if (row.local_path || !row.remote_url || inFlight.has(row.fal_artifact_id)) return;
   inFlight.add(row.fal_artifact_id);
   try {
@@ -39,10 +40,10 @@ export async function archiveArtifact(row: ArtifactRow): Promise<void> {
       if (!res.ok) throw new Error(`download failed: ${res.status}`);
       await fs.writeFile(target, Buffer.from(await res.arrayBuffer()));
     }
-    setArtifactLocalPath(row.fal_artifact_id, relative);
+    setArtifactLocalPath(userId, row.fal_artifact_id, relative);
   } catch (err) {
     // Not fatal: the media route falls back to the remote URL while it still works.
-    console.warn(`[archiver] could not archive ${row.fal_artifact_id}:`, err);
+    console.warn(`[archiver] could not archive ${row.fal_artifact_id}: ${describeError(err)}`);
   } finally {
     inFlight.delete(row.fal_artifact_id);
   }

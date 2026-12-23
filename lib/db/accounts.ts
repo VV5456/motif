@@ -1,5 +1,6 @@
 // Accounts and sessions. Every function takes the connection, so the account command can use them too.
 import type { DatabaseSync } from "node:sqlite";
+import { GUEST_ID } from "./open";
 
 export interface UserRow {
   id: string;
@@ -17,13 +18,29 @@ export const listUsers = (db: DatabaseSync) =>
 /** With no accounts the app is open to anyone, but only makes sample pictures. */
 export const hasUsers = (db: DatabaseSync) => !!db.prepare("SELECT 1 FROM users LIMIT 1").get();
 
-export function addUser(db: DatabaseSync, user: { username: string; passwordHash: string }): void {
-  db.prepare("INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)").run(
-    crypto.randomUUID(),
-    user.username,
-    user.passwordHash,
-    Date.now(),
-  );
+/** The first account takes over what was made before there were any. Returns how many chats that was. */
+export function addUser(db: DatabaseSync, user: { username: string; passwordHash: string }): number {
+  const id = crypto.randomUUID();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const first = !hasUsers(db);
+    db.prepare("INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)").run(
+      id,
+      user.username,
+      user.passwordHash,
+      Date.now(),
+    );
+    let chats = 0;
+    if (first) {
+      chats = Number(db.prepare("UPDATE conversations SET user_id = ? WHERE user_id = ?").run(id, GUEST_ID).changes);
+      db.prepare("UPDATE attachments SET user_id = ? WHERE user_id = ?").run(id, GUEST_ID);
+    }
+    db.exec("COMMIT");
+    return chats;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 /** Also signs the account out everywhere. */

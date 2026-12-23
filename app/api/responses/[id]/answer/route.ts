@@ -36,13 +36,13 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
   const user = await requireUser();
   if (user instanceof Response) return user;
   const { id } = await ctx.params;
-  const turn = getTurnByResponseId(id);
+  const turn = getTurnByResponseId(user.id, id);
   if (!turn) return jsonError("Run not found.", 404);
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("Invalid answer.", 400);
   const { inputRequestId, answer, idempotencyKey } = parsed.data;
 
-  const mode = getConversation(turn.conversation_id)?.mode ?? "mock";
+  const mode = getConversation(user.id, turn.conversation_id)?.mode ?? "mock";
   // Saying no spends nothing, so it works whenever the agent can be reached at all.
   const spends = !(answer.kind === "approval" && answer.decision === "reject");
   if (spends ? mode === "live" && modeFor(user) !== "live" : !canReach(mode)) {
@@ -53,8 +53,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
     const snapshot = await getGateway(mode).answer(id, inputRequestId, answer as AgentAnswer, {
       idempotencyKey,
     });
-    saveTurnSnapshot(turn.id, snapshot, turnStatusFor(snapshot));
-    ensureWatcher(turn.id, id);
+    saveTurnSnapshot(user.id, turn.id, snapshot, turnStatusFor(snapshot));
+    ensureWatcher(user.id, turn.id, id);
     return Response.json({ snapshot });
   } catch (err) {
     return agentErrorResponse(err, { answering: true });

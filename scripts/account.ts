@@ -76,8 +76,8 @@ async function main() {
       throw new Problem("Pick a username of 2 to 50 letters, numbers, dots, dashes or underscores.");
     }
     if (findUser(db, username)) throw new Problem(`${username} already exists.`);
-    addUser(db, { username, passwordHash: await askPassword() });
-    console.log(`Created ${username}.`);
+    const chats = addUser(db, { username, passwordHash: await askPassword() });
+    console.log(`Created ${username}.${chats ? ` It now owns the ${chats} chats made before there were accounts.` : ""}`);
   } else if (command === "password") {
     const user = existing();
     setPassword(db, user.id, await askPassword());

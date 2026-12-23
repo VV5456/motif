@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   }
 
   const gateway = getGateway(modeFor(user));
-  const existing = parsed.data.conversationId ? getConversation(parsed.data.conversationId) : undefined;
+  const existing = parsed.data.conversationId ? getConversation(user.id, parsed.data.conversationId) : undefined;
   if (parsed.data.conversationId) {
     if (!existing) return jsonError("Chat not found.", 404);
     // Conversation and artifact ids from one engine mean nothing to the other.
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
         "wrong_mode",
       );
     }
-    if (activeTurn(existing.id)) {
+    if (activeTurn(user.id, existing.id)) {
       return jsonError("The agent is still working on this chat. Wait for it, or press Stop.", 409, "busy");
     }
   }
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
   const content: AgentInputContent[] = [];
   if (text.trim()) content.push({ type: "input_text", text: text.trim() });
   for (const id of attachmentIds) {
-    const a = getAttachment(id);
+    const a = getAttachment(user.id, id);
     if (!a) return jsonError("An attachment is missing. Remove it and attach it again.", 400);
     const url = a.public_url ?? new URL(`/api/media/${a.id}`, request.url).toString();
     if (a.kind === "image" || (a.kind === "url" && a.mime_type?.startsWith("image"))) {
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
   }
   const refs: TurnInput["artifactRefs"] = [];
   for (const falId of artifactRefs) {
-    const art = getArtifactByFalId(falId);
+    const art = getArtifactByFalId(user.id, falId);
     if (!art) return jsonError("That earlier result is no longer available.", 400);
     if (art.conversation_id !== existing?.id) {
       return jsonError("That image is from another chat. Download it and attach it here instead.", 400);
@@ -99,29 +99,29 @@ export async function POST(request: Request) {
   };
 
   const conversationId = existing?.id ?? crypto.randomUUID();
-  if (!existing) createConversation(conversationId, titleFrom(text), gateway.mode);
+  if (!existing) createConversation(user.id, conversationId, titleFrom(text), gateway.mode);
 
   // The turn row exists before start(), with its idempotency key, so a crash can't double-run.
   const turnId = crypto.randomUUID();
   const idempotencyKey = crypto.randomUUID();
-  createTurn({
+  createTurn(user.id, {
     id: turnId,
     conversationId,
     idempotencyKey,
     input: { text: text.trim(), attachmentIds, artifactRefs: refs, refMode, request: agentRequest },
   });
-  linkAttachments(attachmentIds, turnId);
+  linkAttachments(user.id, attachmentIds, turnId);
 
   try {
     const snapshot = await gateway.start(agentRequest, {
       idempotencyKey,
-      hasEarlierImages: !!existing && hasImages(existing.id),
+      hasEarlierImages: !!existing && hasImages(user.id, existing.id),
       refMode: refs.length > 0 ? refMode : null,
       again,
     });
-    setTurnStarted(turnId, snapshot.id, snapshot);
-    setFalConversationId(conversationId, snapshot.fal.conversation_id);
-    ensureWatcher(turnId, snapshot.id);
+    setTurnStarted(user.id, turnId, snapshot.id, snapshot);
+    setFalConversationId(user.id, conversationId, snapshot.fal.conversation_id);
+    ensureWatcher(user.id, turnId, snapshot.id);
     return Response.json({
       conversationId,
       turnId,
@@ -130,7 +130,7 @@ export async function POST(request: Request) {
     } satisfies ChatResponseBody);
   } catch (err) {
     const e = agentErrorMessage(err);
-    setTurnStatus(turnId, "failed", e.message);
+    setTurnStatus(user.id, turnId, "failed", e.message);
     return jsonError(e.message, e.status, e.code, { conversationId, turnId });
   }
 }
