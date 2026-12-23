@@ -19,6 +19,7 @@ import {
   type TurnInput,
 } from "@/lib/db/repository";
 import { agentErrorMessage, crossSiteError, jsonError } from "@/lib/http";
+import { ALLOWANCE_MESSAGE, canStart, hold, release } from "@/lib/spending";
 
 const MAX_TEXT = 4000;
 const MAX_ATTACHMENTS = 8;
@@ -51,6 +52,9 @@ export async function POST(request: Request) {
   }
 
   const gateway = getGateway(modeFor(user));
+  const live = gateway.mode === "live";
+  // The only wait before the message is saved, so two sends at once can't both pass the checks below.
+  if (live && !(await canStart(user.id))) return jsonError(ALLOWANCE_MESSAGE, 402, "allowance");
   const existing = parsed.data.conversationId ? getConversation(user.id, parsed.data.conversationId) : undefined;
   if (parsed.data.conversationId) {
     if (!existing) return jsonError("Chat not found.", 404);
@@ -75,6 +79,8 @@ export async function POST(request: Request) {
   for (const id of attachmentIds) {
     const a = getAttachment(user.id, id);
     if (!a) return jsonError("An attachment is missing. Remove it and attach it again.", 400);
+    // Added while pictures were samples, so fal was never given a copy.
+    if (live && !a.public_url) return jsonError("Add that picture again, then send.", 400);
     const url = a.public_url ?? new URL(`/api/media/${a.id}`, request.url).toString();
     if (a.kind === "image" || (a.kind === "url" && a.mime_type?.startsWith("image"))) {
       content.push({ type: "input_image", image_url: url });
@@ -98,11 +104,13 @@ export async function POST(request: Request) {
     ...(existing?.fal_conversation_id ? { conversation: existing.fal_conversation_id } : {}),
   };
 
+  const turnId = crypto.randomUUID();
+  if (live && !hold(user.id, turnId)) return jsonError(ALLOWANCE_MESSAGE, 402, "allowance");
+
   const conversationId = existing?.id ?? crypto.randomUUID();
   if (!existing) createConversation(user.id, conversationId, titleFrom(text), gateway.mode);
 
   // The turn row exists before start(), with its idempotency key, so a crash can't double-run.
-  const turnId = crypto.randomUUID();
   const idempotencyKey = crypto.randomUUID();
   createTurn(user.id, {
     id: turnId,
@@ -129,6 +137,7 @@ export async function POST(request: Request) {
       snapshot,
     } satisfies ChatResponseBody);
   } catch (err) {
+    if (live) release(user.id, turnId);
     const e = agentErrorMessage(err);
     setTurnStatus(user.id, turnId, "failed", e.message);
     return jsonError(e.message, e.status, e.code, { conversationId, turnId });

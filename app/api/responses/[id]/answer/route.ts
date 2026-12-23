@@ -6,6 +6,7 @@ import { ensureWatcher } from "@/lib/agent/watcher";
 import { requireUser } from "@/lib/auth/session";
 import { getConversation, getTurnByResponseId, saveTurnSnapshot } from "@/lib/db/repository";
 import { agentErrorResponse, crossSiteError, jsonError } from "@/lib/http";
+import { ALLOWANCE_MESSAGE, canContinue } from "@/lib/spending";
 
 const Answer = z.union([
   z.object({
@@ -47,6 +48,10 @@ export async function POST(request: Request, ctx: RouteContext<"/api/responses/[
   const spends = !(answer.kind === "approval" && answer.decision === "reject");
   if (spends ? mode === "live" && modeFor(user) !== "live" : !canReach(mode)) {
     return jsonError("This chat can be viewed but not continued right now. Start a new one.", 409, "wrong_mode");
+  }
+
+  if (spends && mode === "live" && !(await canContinue(user.id))) {
+    return jsonError(ALLOWANCE_MESSAGE, 402, "allowance");
   }
 
   try {

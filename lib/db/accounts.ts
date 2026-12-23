@@ -6,6 +6,8 @@ export interface UserRow {
   id: string;
   username: string;
   password_hash: string;
+  /** Null means no limit. */
+  spend_limit_usd: number | null;
   created_at: number;
 }
 
@@ -19,15 +21,16 @@ export const listUsers = (db: DatabaseSync) =>
 export const hasUsers = (db: DatabaseSync) => !!db.prepare("SELECT 1 FROM users LIMIT 1").get();
 
 /** The first account takes over what was made before there were any. Returns how many chats that was. */
-export function addUser(db: DatabaseSync, user: { username: string; passwordHash: string }): number {
+export function addUser(db: DatabaseSync, user: { username: string; passwordHash: string; spendLimitUsd: number | null }): number {
   const id = crypto.randomUUID();
   db.exec("BEGIN IMMEDIATE");
   try {
     const first = !hasUsers(db);
-    db.prepare("INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)").run(
+    db.prepare("INSERT INTO users (id, username, password_hash, spend_limit_usd, created_at) VALUES (?, ?, ?, ?, ?)").run(
       id,
       user.username,
       user.passwordHash,
+      user.spendLimitUsd,
       Date.now(),
     );
     let chats = 0;

@@ -213,7 +213,9 @@ export function ChatApp() {
       }
       const message = err instanceof ApiError ? err.message : "Couldn't reach the agent.";
       if (!sentDraft) {
-        if (stillHere()) setSendError({ message, retry: payload });
+        // Sending again can't help once the allowance is used.
+        const retry = err instanceof ApiError && err.code === "allowance" ? undefined : payload;
+        if (stillHere()) setSendError({ message, retry });
         return;
       }
       // Put the message back in the box, unless something new was typed meanwhile.

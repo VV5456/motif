@@ -9,6 +9,7 @@ import {
   touchConversation,
   upsertArtifact,
 } from "../db/repository";
+import { recordEnd } from "../spending";
 import { archiveArtifact } from "../media/archiver";
 import { turnCostUsd } from "./cost";
 import { getGateway } from "./gateway";
@@ -109,7 +110,8 @@ export function recordArtifacts(
   }
 }
 
-async function settle(
+/** Saves how a run ended and what it cost. Safe to call twice. */
+export async function settle(
   userId: string,
   conversationId: string,
   turnId: string,
@@ -120,5 +122,6 @@ async function settle(
   // Often still unpriced here; the browser asks again through /api/responses/:id/cost.
   const cost = isTerminal(snapshot) ? await turnCostUsd(snapshot, mode) : responseCostUsd(snapshot);
   saveTurnSnapshot(userId, turnId, snapshot, turnStatusFor(snapshot), cost);
+  if (mode === "live" && isTerminal(snapshot)) recordEnd(userId, turnId, snapshot, cost);
   touchConversation(userId, conversationId);
 }

@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS users (
   id            TEXT PRIMARY KEY,
   username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
   password_hash TEXT NOT NULL,
+  spend_limit_usd REAL,
   created_at    INTEGER NOT NULL
 );
 
@@ -73,6 +74,18 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS spending (
+  turn_id             TEXT PRIMARY KEY,
+  user_id             TEXT NOT NULL,
+  held_usd            REAL NOT NULL,
+  cost_usd            REAL,
+  fal_conversation_id TEXT,
+  request_ids         TEXT,
+  created_at          INTEGER NOT NULL,
+  finished_at         INTEGER
+);
+CREATE INDEX IF NOT EXISTS spending_user ON spending(user_id);
 `;
 
 /** Owns everything made while the app has no accounts. The first account takes it over. */
