@@ -102,7 +102,6 @@ export function SignIn({ ready }: { ready: boolean }) {
             <Button type="submit" size="lg" variant="primary" loading={pending} className="mt-1">
               Sign in
             </Button>
-            <p className="text-[15px] text-muted-foreground">Accounts are given out by the person running Motif.</p>
           </form>
         )}
       </div>

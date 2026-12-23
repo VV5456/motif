@@ -21,7 +21,7 @@ import { MediaPanel } from "./media-panel";
 import { Sidebar } from "./sidebar";
 import { StartScreen } from "./start-screen";
 import { SendingTurn, TurnView } from "./turn-view";
-import { Button, buttonClass, cn } from "./ui";
+import { Button, Mark, buttonClass, cn } from "./ui";
 
 interface Payload {
   text: string;
@@ -456,10 +456,16 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
         placeholder={placeholder}
       />
       {visiting && showEmpty ? (
-        <p className="mt-3 px-5 text-[15px] text-pretty text-foreground/85">
-          {freePhoto === "available"
-            ? "Make 1 photo free without signing in. Sign in to make more, edit photos and keep your chats."
-            : "You'll get sample pictures for now, whatever you ask for. Sign in to keep your chats."}
+        // One line, no wider than the message box, so a narrow box gets a shorter one.
+        <p className="@container mt-3 px-5 text-[15px] whitespace-nowrap text-foreground/85">
+          <span className="@[590px]:hidden">
+            {freePhoto === "available" ? "1 free photo. Sign in to make more." : "Showing sample pictures for now."}
+          </span>
+          <span className="hidden @[590px]:inline">
+            {freePhoto === "available"
+              ? "1 free photo without signing in. Sign in to make more, edit photos and save your chats."
+              : "You'll get sample pictures for now, whatever you ask for. Sign in to keep your chats."}
+          </span>
         </p>
       ) : null}
     </>
@@ -568,12 +574,14 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
             photo={photo}
             onIdea={pickIdea}
             menu={
+              <Button variant="glass" aria-label="Your chats" onClick={openDrawer}>
+                <Menu className="h-5 w-5" />
+                <span className="hidden sm:inline">Your chats</span>
+              </Button>
+            }
+            account={
               <>
                 {mode === "mock" ? <SampleBadge glass className={cn(visiting && "hidden sm:block")} /> : null}
-                <Button variant="glass" aria-label="Your chats" onClick={openDrawer}>
-                  <Menu className="h-5 w-5" />
-                  <span className={cn((mode === "mock" || visiting) && "hidden sm:inline")}>Your chats</span>
-                </Button>
                 {visiting ? (
                   <Link href="/login" className={buttonClass("primary")}>
                     Sign in
@@ -588,23 +596,23 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
           <>
             <header className="flex shrink-0 items-center gap-3 p-2 sm:px-5 sm:py-3">
               <div className="flex flex-1 items-center gap-1">
-                <Button size="icon" variant="ghost" aria-label="Your chats" title="Your chats" onClick={openDrawer}>
-                  <Menu className="h-[22px] w-[22px]" />
-                </Button>
                 <button
                   type="button"
                   title="Start a new chat"
                   onClick={newChat}
-                  className="flex h-11 cursor-pointer items-center rounded-full px-2 text-[19px] font-semibold tracking-tight transition hover:text-foreground/80"
+                  className="flex h-11 cursor-pointer items-center gap-2.5 rounded-full px-2 text-xl font-semibold tracking-tight transition hover:text-foreground/80"
                 >
-                  Motif
+                  <Mark /> Motif
                 </button>
+                <Button size="icon" variant="ghost" aria-label="Your chats" title="Your chats" onClick={openDrawer}>
+                  <Menu className="h-[22px] w-[22px]" />
+                </Button>
               </div>
               <h1 className="min-w-0 truncate font-medium text-muted-foreground max-sm:sr-only sm:max-w-[45%]">
                 {conv?.title ?? outgoing?.text ?? ""}
               </h1>
               <div className="flex flex-1 items-center justify-end gap-1">
-                {(conv?.mode ?? mode) === "mock" ? <SampleBadge className="mr-1 hidden min-[380px]:block" /> : null}
+                {(conv?.mode ?? mode) === "mock" ? <SampleBadge className="mr-1 hidden min-[440px]:block" /> : null}
                 {canShowMedia ? (
                   <Button
                     size="icon"

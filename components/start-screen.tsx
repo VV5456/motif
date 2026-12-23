@@ -20,11 +20,14 @@ export function StartScreen({
   photo,
   onIdea,
   menu,
+  account,
   children,
 }: {
   photo: string | null;
   onIdea: (prompt: string) => void;
+  /** Opens the chat list, on the side it slides in from. */
   menu: React.ReactNode;
+  account: React.ReactNode;
   /** The message box. */
   children: React.ReactNode;
 }) {
@@ -50,10 +53,13 @@ export function StartScreen({
       </div>
       <div className="relative flex h-full flex-col justify-between gap-10 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-10 sm:pt-7 sm:pb-10">
         <header className="flex items-center justify-between gap-4">
-          <span className="flex h-11 items-center gap-2.5 text-xl font-semibold tracking-tight">
-            <Mark /> Motif
-          </span>
-          <div className="flex gap-2">{menu}</div>
+          <div className="flex items-center gap-3 sm:gap-5">
+            <span className="flex h-11 items-center gap-2.5 text-xl font-semibold tracking-tight">
+              <Mark /> Motif
+            </span>
+            {menu}
+          </div>
+          <div className="flex gap-2">{account}</div>
         </header>
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
           <div className="flex min-w-0 flex-col gap-6 sm:gap-8 lg:w-[640px]">
