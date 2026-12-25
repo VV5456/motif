@@ -78,6 +78,7 @@ export class TestServer {
           FAL_IMAGE_MODEL: "",
           FAL_EDIT_MODEL: "",
           FREE_PHOTOS_USD: "",
+          CLIENT_IP_HEADER: "",
           ...env,
         },
       },

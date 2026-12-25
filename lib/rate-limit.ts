@@ -68,10 +68,12 @@ function forgetOldSignIns() {
 
 /**
  * Where a request came from. A proxy adds the address it saw at the end; anything before that could
- * be made up. One home or office gets a whole block of IPv6 addresses, so those count as one.
+ * be made up. A host that puts the address in a header of its own is named in CLIENT_IP_HEADER, and
+ * then nothing else counts, because visitors could send the usual header themselves.
+ * One home or office gets a whole block of IPv6 addresses, so those count as one.
  */
 export function clientAddress(headers: Headers): string {
-  const address = headers.get("x-forwarded-for")?.split(",").at(-1)?.trim().toLowerCase();
+  const address = headers.get(process.env.CLIENT_IP_HEADER?.trim() || "x-forwarded-for")?.split(",").at(-1)?.trim().toLowerCase();
   if (!address) return "unknown";
   const v4 = address.match(/(\d+\.\d+\.\d+\.\d+)$/);
   if (v4 || !address.includes(":")) return v4?.[1] ?? address;

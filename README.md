@@ -99,6 +99,32 @@ Put these in `.env.local`. They're read on the server only.
 | `MOCK_SPEED` | `1` | Multiplies demo delays; `0` is instant |
 | `DATA_DIR` | `./data` | SQLite file, saved pictures, uploads |
 | `MAX_UPLOAD_MB` | `50` | Largest picture accepted |
+| `CLIENT_IP_HEADER` | `X-Forwarded-For` | The header where your host puts the visitor's address. Set it only to one the host always fills in itself |
+
+## Deploy
+
+Motif needs **one server that stays on, with a disk that survives restarts**. Serverless hosts such as Vercel
+don't fit, because history is a SQLite file and runs are followed in memory. These steps are for
+[Railway](https://railway.com):
+
+1. Create a project from this GitHub repo. Keep it to one replica.
+2. Add a volume (a disk) to the service, mounted at `/data`.
+3. Set the start command to `npm start` and the health check path to `/api/config`.
+4. Add these variables:
+
+   | Variable | Value | Why |
+   | --- | --- | --- |
+   | `DATA_DIR` | `/data` | Keeps accounts, chats and pictures on the volume |
+   | `CLIENT_IP_HEADER` | `x-real-ip` | Where Railway puts the visitor's address |
+   | `MAX_UPLOAD_MB` | `10` | Saves space on a small volume |
+   | `RAILPACK_NODE_VERSION` | `22` | The Node version the app is built for |
+   | `NEXT_TELEMETRY_DISABLED` | `1` | Turns off Next.js usage reports |
+
+5. Generate a public domain and check that the app works with sample pictures.
+6. Open a terminal in the running service (`railway ssh`) and create accounts with `npm run account`.
+7. Add `FAL_KEY` as a variable and redeploy to make real images. Never put it in the repo.
+
+Each deploy stops the app for a moment. The volume holds everything, so turn on its backups if your plan has them.
 
 ## Features, and where each was tested
 
@@ -274,7 +300,8 @@ labelled ones instead, and **overwrites** the pictures there.
   default Next.js listens on your whole network; `npm run dev -- -H localhost` keeps it to your computer.
 - **"One image" for a free photo is a request to the agent**, not a hard block. The total budget is the limit.
 - **The one-a-day count trusts the host for the visitor's address.** A hosted copy needs a proxy that adds it to
-  `X-Forwarded-For`; without one it can be faked, and only the total budget holds.
+  `X-Forwarded-For`, or to the header named in `CLIENT_IP_HEADER`. Without one it can be faked, and only the
+  total budget holds.
 - **fal's own links aren't covered by sign-in.** Uploads and results also have an address on fal's servers.
   It's hard to guess, but anyone who has it may be able to open the picture.
 - **Spending limits can be passed slightly.** One request that costs more than the $0.07 held for it can go

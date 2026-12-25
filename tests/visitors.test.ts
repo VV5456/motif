@@ -155,6 +155,44 @@ describe("the free photo", () => {
   });
 });
 
+describe("a host with its own header for the visitor's address", () => {
+  const dir = tempDir();
+  let server: TestServer;
+  let db: DatabaseSync;
+  before(async () => {
+    server = await TestServer.start(dir, { FREE_PHOTOS_USD: "5", CLIENT_IP_HEADER: "X-Real-IP" });
+    db = openTestDb(dir);
+    await addAccount(db, "ana");
+  });
+  after(async () => {
+    db.close();
+    await server.stop();
+    removeDir(dir);
+  });
+  /** `forwarded` is the usual header, which here could say anything. */
+  const chat = (real: string | null, forwarded: string) =>
+    server.visitor(forwarded).send("POST", "/api/chat", { text: "a cup" }, real ? { "x-real-ip": real } : {});
+
+  it("gives each address its own free photo, whatever the usual header says", async () => {
+    assert.equal((await chat("4.0.0.1", "10.0.0.1")).status, 200);
+    await refused(await chat("4.0.0.1", "10.0.0.2"), /has been used/);
+    assert.equal((await chat("4.0.0.2", "10.0.0.1")).status, 200);
+  });
+
+  it("doesn't fall back to the usual header when its own is missing", async () => {
+    assert.equal((await chat(null, "10.0.0.3")).status, 200);
+    await refused(await chat(null, "10.0.0.4"), /has been used/);
+  });
+
+  it("counts wrong passwords by it too", async () => {
+    const signIn = (real: string, forwarded: string, password?: string) =>
+      server.visitor(forwarded).signIn("ana", password, { "x-real-ip": real });
+    for (let i = 0; i < 5; i++) assert.equal((await signIn("5.0.0.1", `10.0.1.${i}`, "wrong")).status, 401);
+    assert.equal((await signIn("5.0.0.1", "10.0.1.9")).status, 429);
+    assert.equal((await signIn("5.0.0.2", "10.0.1.0")).status, 200);
+  });
+});
+
 describe("the free photo budget", () => {
   const dir = tempDir();
   const unpriced = path.join(dir, "unpriced");
