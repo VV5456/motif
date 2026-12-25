@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { AgentArtifact, AgentMode, RefMode, TurnStatus } from "@/lib/agent/types";
 import { artifactFile, artifactMedia } from "@/lib/agent/view";
 import {
+  NO_FREE_PHOTO,
   mediaUrl,
   type ArtifactRefDTO,
   type AttachmentDTO,
@@ -405,11 +406,9 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
   const composer = freeDone && !running && !sending ? (
     <div className={panel}>
       <span className="min-w-52 flex-1 py-1.5">
-        {freePhoto === "gone"
-          ? "Free photos have run out for now. Sign in to make your own."
-          : conv?.mode === "live"
-            ? "That was your free photo. Sign in to make more."
-            : "Today's free photo has been used. Sign in to make more."}
+        {freePhoto === "available" || (freePhoto === "used" && conv?.mode === "live")
+          ? "That was your free photo. Sign in to make more."
+          : NO_FREE_PHOTO[freePhoto]}
       </span>
       <Link href="/login" className={buttonClass("primary")}>
         Sign in

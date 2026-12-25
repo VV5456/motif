@@ -4,14 +4,15 @@ import type { ConfigDTO, FreePhoto } from "./api-types";
 import type { CurrentUser } from "./auth/session";
 import { db } from "./db";
 import { hasUsers } from "./db/accounts";
-import { hadFreePhoto } from "./db/guests";
+import { addressUsedUp, hadFreePhoto } from "./db/guests";
 import { addressHash } from "./rate-limit";
 import { fitsBudget } from "./spending";
 
 /** Null for accounts, and while pictures are samples, because those are free. */
 export function freePhotoFor(user: CurrentUser, headers: Headers): FreePhoto | null {
   if (user.username !== null || modeFor() === "mock") return null;
-  if (hadFreePhoto(db(), user.id, addressHash(headers))) return "used";
+  if (hadFreePhoto(db(), user.id)) return "used";
+  if (addressUsedUp(db(), addressHash(headers))) return "shared";
   return fitsBudget(user.id) ? "available" : "gone";
 }
 

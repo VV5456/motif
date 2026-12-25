@@ -31,8 +31,8 @@ export const countMessage = (userId: string) => count(`message:${userId}`, 10, M
 /** Visitors are counted by address, because a new visitor identity costs nothing to get. */
 export const countVisitorMessage = (address: string) => count(`visitor:${address}`, 10, MINUTE);
 
-/** Tries at the free photo, since one that fails isn't used up. */
-export const countFreeTry = (address: string) => count(`free-try:${address}`, 5, DAY);
+/** Tries at free photos, since one that fails isn't used up. Allows for a few failures each. */
+export const countFreeTry = (address: string) => count(`free-try:${address}`, 15, DAY);
 
 /** Sample pictures cost nothing to make, but they do take disk space on a public server. */
 export const countVisitorSample = (address: string) => count(`visitor-sample:${address}`, 30, DAY);

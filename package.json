@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "next build && tsx --test tests/*.test.ts",
+    "test": "next build && tsx --conditions=react-server --test tests/*.test.ts",
     "account": "tsx --env-file-if-exists=.env.local scripts/account.ts",
     "probe:live": "tsx --env-file-if-exists=.env.local scripts/probe-live.ts"
   },

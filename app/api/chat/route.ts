@@ -3,7 +3,7 @@ import { noteLiveError } from "@/lib/agent/availability";
 import { getGateway, modeFor } from "@/lib/agent/gateway";
 import type { AgentInputContent, AgentRequest } from "@/lib/agent/types";
 import { ensureWatcher } from "@/lib/agent/watcher";
-import type { ChatResponseBody } from "@/lib/api-types";
+import { NO_FREE_PHOTO, type ChatResponseBody } from "@/lib/api-types";
 import { rememberVisitor, requireUser } from "@/lib/auth/session";
 import { canAddPhotos, freePhotoFor } from "@/lib/config";
 import { db } from "@/lib/db";
@@ -130,9 +130,8 @@ export async function POST(request: Request) {
   const wait = visiting ? countVisitorMessage(address) : countMessage(user.id);
   if (wait !== null) return slowDown("You're sending messages too quickly.", wait);
   if (visiting) {
-    if (live && freePhotoFor(user, request.headers) === "used") {
-      return jsonError("Today's free photo has been used. Sign in to make more.", 403, "sign_in");
-    }
+    const freePhoto = freePhotoFor(user, request.headers);
+    if (freePhoto === "used" || freePhoto === "shared") return jsonError(NO_FREE_PHOTO[freePhoto], 403, "sign_in");
     // Anything said after a picture could be an edit, and those cost far more than a new one.
     if (live && existing && hasImages(user.id, existing.id)) {
       return jsonError("Sign in to edit photos or add your own.", 403, "sign_in");

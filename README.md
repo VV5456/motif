@@ -62,9 +62,9 @@ hidden until the first account is created, which takes them over.
 ### Without signing in
 
 Anyone can open the home screen and make **one real photo a day**: a new image, with no edits, uploads or
-Regenerate. Answering the agent's questions is part of it, and one that fails doesn't count. It's counted by
-browser and by internet address, so people on one connection share it. All free photos together can cost
-at most `FREE_PHOTOS_USD` ($0.25 in total, not per day), and then visitors are asked to sign in. Signing in
+Regenerate. Answering the agent's questions is part of it, and one that fails doesn't count. It's one for each
+browser, and at most 5 a day for each internet address, which a home or office shares. All free photos together
+can cost at most `FREE_PHOTOS_USD` ($0.25 in total, not per day), and then visitors are asked to sign in. Signing in
 moves the photo into the account.
 
 While pictures are samples there's no limit of one, because they're free.
@@ -299,7 +299,8 @@ labelled ones instead, and **overwrites** the pictures there.
 - **Anyone who can reach the server can make a free photo** with your key, until `FREE_PHOTOS_USD` is spent. By
   default Next.js listens on your whole network; `npm run dev -- -H localhost` keeps it to your computer.
 - **"One image" for a free photo is a request to the agent**, not a hard block. The total budget is the limit.
-- **The one-a-day count trusts the host for the visitor's address.** A hosted copy needs a proxy that adds it to
+- **A new private window counts as a new browser**, so one person can make up to 5 free photos a day.
+- **The limit of 5 trusts the host for the visitor's address.** A hosted copy needs a proxy that adds it to
   `X-Forwarded-For`, or to the header named in `CLIENT_IP_HEADER`. Without one it can be faked, and only the
   total budget holds.
 - **fal's own links aren't covered by sign-in.** Uploads and results also have an address on fal's servers.

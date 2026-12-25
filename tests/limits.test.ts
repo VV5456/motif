@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { DatabaseSync } from "node:sqlite";
+import { countFreeTry } from "../lib/rate-limit";
 import { TestServer, addAccount, openTestDb, removeDir, tempDir, until, type Visitor } from "./server";
 
 const spent = (db: DatabaseSync, username: string) =>
@@ -87,6 +88,12 @@ describe("rate limits", () => {
     assert.equal((await answer(dan, waiting[1], "approve")).status, 429);
     assert.equal((await answer(dan, waiting[2], "reject")).status, 200);
     assert.equal((await dan.send("POST", `/api/responses/${waiting[3].responseId}/cancel`)).status, 200);
+  });
+
+  it("allows 15 tries at free photos a day from one address", () => {
+    for (let i = 0; i < 15; i++) assert.equal(countFreeTry("1.1.1.1"), null, `try ${i}`);
+    assert.ok(countFreeTry("1.1.1.1")! > 0);
+    assert.equal(countFreeTry("2.2.2.2"), null);
   });
 
   it("allows 20 uploads a minute", async () => {

@@ -2,6 +2,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 const DAY_MS = 24 * 60 * 60_000;
+/** A home, an office or a mobile network can put many people on one address, so it gets a few a day. */
+const PHOTOS_PER_ADDRESS = 5;
 /** A run open this long has lost its connection, so nothing is still writing to its chat. */
 const STALE_RUN_MS = 30 * 60_000;
 /** Visitors often leave a question unanswered. After this long, the money held for it is let go. */
@@ -11,11 +13,19 @@ const HOLD_MS = 60 * 60_000;
 export const VISITOR_PREFIX = "guest-";
 export const isVisitor = (userId: string) => userId.startsWith(VISITOR_PREFIX);
 
-/** Whether this browser or this address has had its free photo in the last day. */
-export function hadFreePhoto(db: DatabaseSync, visitorId: string, addressHash: string): boolean {
+/** Whether this browser has had its free photo in the last day. */
+export function hadFreePhoto(db: DatabaseSync, visitorId: string): boolean {
   return !!db
-    .prepare("SELECT 1 FROM free_photos WHERE created_at > ? AND (visitor_id = ? OR address_hash = ?) LIMIT 1")
-    .get(Date.now() - DAY_MS, visitorId, addressHash);
+    .prepare("SELECT 1 FROM free_photos WHERE created_at > ? AND visitor_id = ? LIMIT 1")
+    .get(Date.now() - DAY_MS, visitorId);
+}
+
+/** Whether everyone at this address together has had all its free photos in the last day. */
+export function addressUsedUp(db: DatabaseSync, addressHash: string): boolean {
+  const row = db
+    .prepare("SELECT COUNT(*) AS taken FROM free_photos WHERE created_at > ? AND address_hash = ?")
+    .get(Date.now() - DAY_MS, addressHash) as { taken: number };
+  return row.taken >= PHOTOS_PER_ADDRESS;
 }
 
 export function takeFreePhoto(db: DatabaseSync, p: { turnId: string; visitorId: string; addressHash: string }): void {

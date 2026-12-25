@@ -18,6 +18,10 @@ const approve = (v: Visitor, sent: { responseId: string; snapshot: { pending_inp
     answer: { kind: "approval", decision: "approve" },
     idempotencyKey: crypto.randomUUID(),
   });
+/** Uses up an address's free photos, each from a new browser. */
+const useUp = async (send: () => Promise<Response>) => {
+  for (let i = 0; i < 5; i++) assert.equal((await send()).status, 200, `photo ${i}`);
+};
 const refused = async (res: Response, message: RegExp) => {
   assert.equal(res.status, 403);
   const body = await res.json();
@@ -64,21 +68,36 @@ describe("the free photo", () => {
     assert.equal((await v.chat("a bowl")).status, 200);
   });
 
-  it("can't be had again with new cookies, or from a nearby IPv6 address", async () => {
-    const first = server.visitor("2001:db8:1:2::1");
+  it("is one for each browser, wherever it connects from", async () => {
+    const first = server.visitor("1.0.0.10");
+    const second = server.visitor("1.0.0.10");
     assert.equal((await first.chat("a cup")).status, 200);
-    await refused(await server.visitor("2001:db8:1:2:ffff::9").chat("a cup"), /has been used/);
-    await refused(await server.visitor("9.9.9.9, 2001:db8:1:2::1").chat("a cup"), /has been used/);
-    const moved = server.visitor("2001:db8:1:3::1");
+    assert.equal((await second.chat("a cup")).status, 200);
+    await refused(await first.chat("a cup"), /photo has been used/);
+    const moved = server.visitor("1.0.0.11");
     moved.visitorCookie = first.visitorCookie;
-    await refused(await moved.chat("a cup"), /has been used/);
+    await refused(await moved.chat("a cup"), /photo has been used/);
+  });
+
+  it("is limited to 5 for one address, counting nearby IPv6 addresses as the same", async () => {
+    let host = 0;
+    await useUp(() => server.visitor(`2001:db8:1:2::${++host}`).chat("a cup"));
+    assert.equal((await server.visitor("2001:db8:1:2::1").config()).freePhoto, "shared");
+    await refused(await server.visitor("2001:db8:1:2:ffff::9").chat("a cup"), /for this connection/);
+    await refused(await server.visitor("9.9.9.9, 2001:db8:1:2::1").chat("a cup"), /for this connection/);
     assert.equal((await server.visitor("2001:db8:1:3::1").config()).freePhoto, "available");
   });
 
-  it("is only one, even for several sends at once", async () => {
-    const v = server.visitor("1.0.0.3");
-    const results = await Promise.all([v.chat("a cup"), v.chat("a cup"), v.chat("a cup")]);
-    assert.deepEqual(results.map((r) => r.status).sort(), [200, 403, 403]);
+  it("can't be had more often by sending several at once", async () => {
+    const statuses = async (visitors: Visitor[]) =>
+      (await Promise.all(visitors.map((v) => v.chat("a cup")))).map((r) => r.status).sort();
+    const newBrowsers = Array.from({ length: 7 }, () => server.visitor("1.0.0.3"));
+    assert.deepEqual(await statuses(newBrowsers), [200, 200, 200, 200, 200, 403, 403]);
+
+    const v = server.visitor("1.0.0.12");
+    assert.equal((await v.chat("a cup")).status, 200);
+    db.prepare("UPDATE free_photos SET created_at = created_at - 90000000").run();
+    assert.deepEqual(await statuses([v, v, v]), [200, 403, 403]);
   });
 
   it("includes answering the agent's question", async () => {
@@ -97,9 +116,7 @@ describe("the free photo", () => {
     assert.equal((await v.config()).freePhoto, "used");
     await v.send("POST", `/api/responses/${slow.responseId}/cancel`);
     await until("it to be given back", async () => (await v.config()).freePhoto === "available");
-    for (let i = 0; i < 3; i++) assert.equal((await v.chat("[refuse] this")).status, 502);
-    // Failing on purpose doesn't go on forever either.
-    assert.equal((await v.chat("a cup")).status, 429);
+    assert.equal((await v.chat("a cup")).status, 200);
   });
 
   it("asks the agent for one picture only", () => {
@@ -137,9 +154,10 @@ describe("the free photo", () => {
     // It's a chat like any other now, so it can be edited.
     assert.equal((await v.chat("make it red", { conversationId: sent.conversationId })).status, 200);
     await v.settled(sent.conversationId, "completed");
-    // Signing out doesn't earn another free one.
+    // It still counts towards the 5 for this address.
     await v.send("POST", "/api/auth/logout");
-    assert.equal((await v.config()).freePhoto, "used");
+    for (let i = 0; i < 4; i++) assert.equal((await server.visitor("1.0.0.8").chat("a cup")).status, 200);
+    assert.equal((await v.config()).freePhoto, "shared");
   });
 
   it("moves after it has finished, if they sign in while it's being made", async () => {
@@ -173,15 +191,17 @@ describe("a host with its own header for the visitor's address", () => {
   const chat = (real: string | null, forwarded: string) =>
     server.visitor(forwarded).send("POST", "/api/chat", { text: "a cup" }, real ? { "x-real-ip": real } : {});
 
-  it("gives each address its own free photo, whatever the usual header says", async () => {
-    assert.equal((await chat("4.0.0.1", "10.0.0.1")).status, 200);
-    await refused(await chat("4.0.0.1", "10.0.0.2"), /has been used/);
+  it("counts free photos by it, whatever the usual header says", async () => {
+    let made = 0;
+    await useUp(() => chat("4.0.0.1", `10.0.0.${++made}`));
+    await refused(await chat("4.0.0.1", "10.0.0.9"), /for this connection/);
     assert.equal((await chat("4.0.0.2", "10.0.0.1")).status, 200);
   });
 
   it("doesn't fall back to the usual header when its own is missing", async () => {
-    assert.equal((await chat(null, "10.0.0.3")).status, 200);
-    await refused(await chat(null, "10.0.0.4"), /has been used/);
+    let made = 0;
+    await useUp(() => chat(null, `10.0.2.${++made}`));
+    await refused(await chat(null, "10.0.2.9"), /for this connection/);
   });
 
   it("counts wrong passwords by it too", async () => {

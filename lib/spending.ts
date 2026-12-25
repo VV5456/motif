@@ -3,6 +3,7 @@ import { priceGenerations } from "./agent/cost";
 import { canReach } from "./agent/gateway";
 import type { AgentResponseView } from "./agent/types";
 import { generationRequestIds } from "./agent/view";
+import { NO_FREE_PHOTO } from "./api-types";
 import { db } from "./db";
 import { jsonError } from "./http";
 import { setTurnCost } from "./db/repository";
@@ -17,7 +18,7 @@ const CHECKS_MS = [5_000, 20_000, 60_000, 180_000, GIVE_UP_MS + 10_000];
 
 export function overBudget(userId: string): Response {
   return isVisitor(userId)
-    ? jsonError("Free photos have run out for now. Sign in to make your own.", 403, "sign_in")
+    ? jsonError(NO_FREE_PHOTO.gone, 403, "sign_in")
     : jsonError(
         "You've used your image allowance. You can still open and download everything you've made.",
         402,

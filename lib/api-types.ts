@@ -11,8 +11,18 @@ export interface ConfigDTO {
   canAddPhotos: boolean;
 }
 
-/** "gone" means free photos as a whole have used up their budget. */
-export type FreePhoto = "available" | "used" | "gone";
+/**
+ * "used" is this browser's own. "shared" means others on the same connection have had all of its
+ * photos for today, and "gone" that free photos as a whole have used up their budget.
+ */
+export type FreePhoto = "available" | "used" | "shared" | "gone";
+
+/** What a visitor is told when there's no free photo for them. */
+export const NO_FREE_PHOTO: Record<Exclude<FreePhoto, "available">, string> = {
+  used: "Today's free photo has been used. Sign in to make more.",
+  shared: "Today's free photos for this connection have been used. Sign in to make your own.",
+  gone: "Free photos have run out for now. Sign in to make your own.",
+};
 
 /** Names the account a page was opened with, so the page notices when that changes. */
 export const SIGNED_IN_HEADER = "x-motif-signed-in";
