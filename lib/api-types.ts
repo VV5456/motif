@@ -70,6 +70,24 @@ export interface ConversationSummaryDTO {
   thumbnailKind: "image" | "video" | null;
 }
 
+/** A picture on the My images page. */
+export interface ImageDTO {
+  /** The artifact id, which also addresses the file. */
+  id: string;
+  conversationId: string;
+  /** The chat's title. */
+  title: string;
+  /** The engine that made it: "mock" means it's a sample. */
+  mode: AgentMode;
+  createdAt: number;
+}
+
+export interface ImagesDTO {
+  images: ImageDTO[];
+  /** There are older ones to ask for. */
+  more: boolean;
+}
+
 export interface ConversationDTO {
   /** `mode` is null while nothing has reached an engine, so the chat can still use either. */
   conversation: { id: string; title: string; mode: AgentMode | null; updatedAt: number };

@@ -32,6 +32,7 @@ const ACTIONS: Record<string, Action> = {
   "POST /api/auth/logout": { others: "own-account", send: (v) => v.send("POST", "/api/auth/logout") },
   "GET /api/config": { others: "own-account", send: (v) => v.send("GET", "/api/config") },
   "GET /api/conversations": { others: "own-list", send: (v) => v.send("GET", "/api/conversations") },
+  "GET /api/images": { others: "own-list", send: (v) => v.send("GET", "/api/images") },
   "POST /api/uploads": { others: "own-account", send: (v) => v.upload() },
   "GET /api/conversations/[id]": {
     others: "not-found",
@@ -199,13 +200,14 @@ describe("access", () => {
         if (action.others === "open") continue;
         const res = await action.send(visitor, things);
         const text = await res.text();
-        const wanted = { "GET /api/config": 200, "GET /api/conversations": 200, "POST /api/uploads": 403, "POST /api/auth/logout": 401 };
+        const wanted = { "GET /api/config": 200, "GET /api/conversations": 200, "GET /api/images": 200, "POST /api/uploads": 403, "POST /api/auth/logout": 401 };
         assert.equal(res.status, wanted[name as keyof typeof wanted] ?? 404, `${name} while ${who}`);
         assert.ok(!text.includes("bicycle") && !text.includes("ana"), `${name} while ${who}`);
         if (name === "GET /api/conversations") assert.equal(JSON.parse(text).length, who === "visiting" ? 1 : 0);
+        if (name === "GET /api/images") assert.equal(JSON.parse(text).images.length, who === "visiting" ? 1 : 0);
       }
       assert.equal((await visitor.send("GET", `/api/media/${things.upload}`)).status, 404);
-      for (const page of ["/", `/c/${things.chat}`]) {
+      for (const page of ["/", "/images", `/c/${things.chat}`]) {
         const res = await visitor.send("GET", page);
         assert.equal(res.status, 200, `${page} while ${who}`);
         assert.ok(!(await res.text()).includes("bicycle"), `${page} while ${who}`);
@@ -234,6 +236,10 @@ describe("access", () => {
     assert.equal((await ben.chat("use it", { attachmentIds: [things.upload] })).status, 400);
     assert.equal((await ben.chat("use it", { artifactRefs: [things.image] })).status, 400);
     assert.deepEqual(await (await ben.send("GET", "/api/conversations")).json(), []);
+    assert.deepEqual(await (await ben.send("GET", "/api/images")).json(), { images: [], more: false });
+    // Not even by asking for the ones after a picture of Ana's.
+    const after = await ben.send("GET", `/api/images?createdAt=${Date.now()}&id=${things.image}`);
+    assert.deepEqual(await after.json(), { images: [], more: false });
     assert.equal(await snapshot(), earlier);
   });
 
@@ -249,6 +255,7 @@ describe("access", () => {
     for (const name of [
       "GET /api/config",
       "GET /api/conversations",
+      "GET /api/images",
       "GET /api/conversations/[id]",
       "GET /api/responses/[id]/cost",
       "GET /api/responses/[id]/stream",

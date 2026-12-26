@@ -74,7 +74,7 @@ While pictures are samples there's no limit of one, because they're free.
 | Command | What it does |
 | --- | --- |
 | `npm run build`, then `npm start` | Production build and server |
-| `npm test` | Builds the app and tests accounts, visitors, limits, shapes and the key switch (under a minute, no key needed) |
+| `npm test` | Builds the app and tests accounts, visitors, limits, shapes, My images and the key switch (under a minute, no key needed) |
 | `npm run typecheck`, `npm run lint` | TypeScript and ESLint checks |
 | `npm run probe:live` | Sends one vague request with your key and saves the raw answers to `fixtures/` |
 
@@ -139,7 +139,7 @@ Each deploy stops the app for a moment. The volume holds everything, so turn on 
 | Make an image from a description | Yes | Yes | Yes |
 | Ask when a request is missing something, with clickable answers | Yes | Yes | Yes |
 | Follow-up edits ("make the cup red") in the same chat | Yes | Yes | Yes |
-| Pick a shape: Square, Portrait, Story or Wide | The menu only: samples keep their shape | Yes | No |
+| Pick a shape: Square, Portrait, Story or Wide | The menu only: samples keep their shape | Yes | Yes |
 | Several connected images, the later ones based on the first | Yes | Yes | Yes |
 | Edit a photo you add | Yes | Yes | Yes |
 | **Edit this** on a result | Yes | Yes | No |
@@ -151,6 +151,7 @@ Each deploy stops the app for a moment. The volume holds everything, so turn on 
 | Reload during a run and carry on | Yes | Yes | Not confirmed |
 | Errors with a **Try again** button: failed run, no credits, bad key, lost connection | Yes | Yes | Not confirmed |
 | Cost of each run | Example prices | Yes | Yes |
+| **My images**: every picture from all your chats, with **Edit this**, **Open chat** and download | Yes | Yes | Doesn't depend on fal |
 | Saved chats, rename, delete, media panel, full-size view, download | Yes | Yes | Doesn't depend on fal |
 | Accounts, private chats and images, sign-out | Yes | Yes | Doesn't depend on fal |
 | Spending and rate limits | Rate limits only | Yes | No |
@@ -161,7 +162,7 @@ The browser checks also covered seven screen sizes from 320 to 1920 px wide, inc
 sideways, and failed on any unexpected console error. They're scripts run by hand during
 development and aren't in this repo.
 
-`npm test` covers accounts, visitors, limits and shapes. It starts the built app on a temporary database, with a stand-in
+`npm test` covers accounts, visitors, limits, shapes and My images. It starts the built app on a temporary database, with a stand-in
 for fal that blocks every other address (`tests/fake-fal.mjs`), and tries every API action signed out,
 with a bad session, as another user and as the owner. An API route without a test fails it.
 
@@ -179,6 +180,7 @@ send it. Or type your own:
 | *red version*, after a result | The agent asks whether you mean an edit or a new image |
 | Pick **Story 9:16** in the message box, then send | A tall picture on the real agent. The shape stays for the next message, and **Edit this** goes back to Auto |
 | Click the picture icon at the top of a chat | A side panel with every image in that chat |
+| Open **My images** from the start screen or the chat list | Every picture from all your chats. **Edit this** opens its chat with the picture ready to change |
 | Click any image | It opens at full size |
 | Add, paste or drop a photo, then say what to change | An edit, shown next to the original |
 | **Edit this** on any image | The image goes into the message box, ready for a change |

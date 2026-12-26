@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ImagePlus, ImageIcon, Menu, Plus, X } from "lucide-react";
+import { ArrowDown, ImagePlus, ImageIcon, Images, Menu, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -13,12 +13,14 @@ import {
   type AttachmentDTO,
   type ConfigDTO,
   type ConversationSummaryDTO,
+  type ImageDTO,
   type TurnDTO,
 } from "@/lib/api-types";
 import { ApiError, api, goToSignIn, setAccount } from "@/lib/client-api";
 import type { Shape } from "@/lib/shapes";
 import { SampleBadge } from "./chrome";
 import { Composer, emptyDraft, type ComposerHandle, type Draft } from "./composer";
+import { ImagesView } from "./images-view";
 import { MediaPanel } from "./media-panel";
 import { Sidebar } from "./sidebar";
 import { StartScreen } from "./start-screen";
@@ -43,10 +45,18 @@ function idFromPath(pathname: string): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
+/** Puts a picture in the message box to change. Back to Auto, so a small change doesn't also reshape it. */
+function startEdit(draft: Draft, ref: ArtifactRefDTO): Draft {
+  return { ...draft, refs: [ref], refMode: "edit", shape: null };
+}
+
 export function ChatApp({ initial }: { initial: ConfigDTO }) {
   const router = useRouter();
   const pathname = usePathname();
   const routeId = idFromPath(pathname);
+  const onImages = pathname === "/images";
+  /** What's on screen: a chat, My images, or null for the start screen. */
+  const route = onImages ? "images" : routeId && `chat:${routeId}`;
 
   const [config, setConfig] = useState(initial);
   const { mode, username, freePhoto, canAddPhotos } = config;
@@ -69,6 +79,8 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
   const [drawer, setDrawer] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [results, setResults] = useState<Record<string, AgentArtifact[]>>({});
+  /** Goes up when a chat is renamed or deleted, so My images is read again. */
+  const [listEdits, setListEdits] = useState(0);
   const composerRef = useRef<ComposerHandle>(null);
 
   const refreshList = useCallback(() => {
@@ -99,8 +111,8 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
 
   // When the URL moves to a chat we don't hold, reset during render, then load it.
   // (After the first send, the URL moves to the chat we just created: nothing to reset.)
-  if (routeId !== prevRoute) {
-    setPrevRoute(routeId);
+  if (route !== prevRoute) {
+    setPrevRoute(route);
     if (routeId === null || routeId !== conv?.id) {
       setActive(null);
       setStopping(false);
@@ -115,6 +127,8 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
       setConvState(routeId ? "loading" : "idle");
     }
   }
+  /** A picture chosen on My images, to edit once its chat has loaded. */
+  const editNext = useRef<ImageDTO | null>(null);
   useEffect(() => {
     if (!routeId || convState !== "loading") return;
     let cancelled = false;
@@ -125,6 +139,12 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
         setConv({ id: dto.conversation.id, title: dto.conversation.title, mode: dto.conversation.mode });
         setTurns(dto.turns);
         setConvState("idle");
+        const image = editNext.current;
+        editNext.current = null;
+        if (image?.conversationId !== routeId) return;
+        const ref: ArtifactRefDTO = { falArtifactId: image.id, mediaType: "image", previewUrl: mediaUrl(image.id) };
+        setDraft((d) => startEdit(d, ref));
+        composerRef.current?.focus();
       })
       .catch((err) => {
         if (!cancelled) setConvState(err instanceof ApiError && err.status === 404 ? "missing" : "error");
@@ -134,11 +154,11 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
     };
   }, [routeId, convState]);
 
-  // Which chat is on screen, so a slow send can't add its message to another one.
-  const routeRef = useRef(routeId);
+  // What is on screen, so a slow send can't add its message to another one.
+  const routeRef = useRef(route);
   useEffect(() => {
-    routeRef.current = routeId;
-  }, [routeId]);
+    routeRef.current = route;
+  }, [route]);
 
   const running = active?.status === "running" || active?.status === "waiting";
 
@@ -290,8 +310,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
 
   const actions = {
     onEdit: (artifact: AgentArtifact) => {
-      // Back to Auto, so a small change doesn't also reshape the picture.
-      setDraft((d) => ({ ...d, refs: [refFor(artifact)], refMode: "edit", shape: null }));
+      setDraft((d) => startEdit(d, refFor(artifact)));
       composerRef.current?.focus();
     },
     onReference: (artifact: AgentArtifact) => {
@@ -349,7 +368,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
   const atBottom = useRef(true);
   const lastScroll = useRef({ top: 0, height: 0 });
   const [scrolledUp, setScrolledUp] = useState(false);
-  const showEmpty = !routeId && turns.length === 0 && !outgoing;
+  const showEmpty = !route && turns.length === 0 && !outgoing;
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const content = contentRef.current;
@@ -410,6 +429,20 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
     showEmpty ? "bg-panel/90 backdrop-blur-2xl" : "bg-surface",
   );
 
+  const problem = sendError ? (
+    <div role="alert" className={cn(panel, "mb-2 gap-1")}>
+      <span className="min-w-52 flex-1 py-1.5 text-danger">{sendError.message}</span>
+      {sendError.retry ? (
+        <Button variant="primary" onClick={() => send(sendError.retry!)} disabled={busy}>
+          Try again
+        </Button>
+      ) : null}
+      <Button size="icon" variant="ghost" aria-label="Dismiss" title="Dismiss" onClick={() => setSendError(null)}>
+        <X className="h-5 w-5" />
+      </Button>
+    </div>
+  ) : null;
+
   // A run that was already going can still be stopped, so the message box stays until it ends.
   const composer = freeDone && !running && !sending ? (
     <div className={panel}>
@@ -435,19 +468,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
     </div>
   ) : (
     <>
-      {sendError ? (
-        <div role="alert" className={cn(panel, "mb-2 gap-1")}>
-          <span className="min-w-52 flex-1 py-1.5 text-danger">{sendError.message}</span>
-          {sendError.retry ? (
-            <Button variant="primary" onClick={() => send(sendError.retry!)} disabled={busy}>
-              Try again
-            </Button>
-          ) : null}
-          <Button size="icon" variant="ghost" aria-label="Dismiss" title="Dismiss" onClick={() => setSendError(null)}>
-            <X className="h-5 w-5" />
-          </Button>
-        </div>
-      ) : null}
+      {problem}
       <Composer
         ref={composerRef}
         draft={draft}
@@ -478,7 +499,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
       ) : null}
     </>
   );
-  const canShowMedia = !showEmpty && convState !== "missing" && convState !== "error";
+  const canShowMedia = !showEmpty && !onImages && convState !== "missing" && convState !== "error";
 
   return (
     <div
@@ -492,7 +513,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
       onDragOver={(e) => {
         if (!hasFiles(e)) return;
         e.preventDefault();
-        setDropping(!otherMode && canAddPhotos);
+        setDropping(!otherMode && !onImages && canAddPhotos);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
@@ -553,11 +574,14 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
             leaveDrawer();
           }}
           onNew={newChat}
+          onImages={leaveDrawer}
+          imagesOpen={onImages}
           onRename={async (id, title) => {
             try {
               await api.rename(id, title);
               setConv((c) => (c?.id === id ? { ...c, title } : c));
               refreshList();
+              setListEdits((n) => n + 1);
             } catch {
               setSendError({ message: "Couldn't rename that chat. Try again." });
             }
@@ -567,6 +591,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
               await api.remove(id);
               if (conv?.id === id) router.push("/");
               refreshList();
+              setListEdits((n) => n + 1);
             } catch (err) {
               setSendError({
                 message: err instanceof ApiError ? err.message : "Couldn't delete that chat.",
@@ -582,10 +607,16 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
             photo={photo}
             onIdea={pickIdea}
             menu={
-              <Button variant="glass" aria-label="Your chats" onClick={openDrawer}>
-                <Menu className="h-5 w-5" />
-                <span className="hidden sm:inline">Your chats</span>
-              </Button>
+              <>
+                <Button variant="glass" aria-label="Your chats" onClick={openDrawer}>
+                  <Menu className="h-5 w-5" />
+                  <span className="hidden sm:inline">Your chats</span>
+                </Button>
+                {/* On phones it's in the chat list. */}
+                <Link href="/images" className={buttonClass("glass", "md", "hidden sm:inline-flex")}>
+                  <Images className="h-5 w-5" /> My images
+                </Link>
+              </>
             }
             account={
               <>
@@ -616,9 +647,11 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
                   <Menu className="h-[22px] w-[22px]" />
                 </Button>
               </div>
-              <h1 className="min-w-0 truncate font-medium text-muted-foreground max-sm:sr-only sm:max-w-[45%]">
-                {conv?.title ?? outgoing?.text ?? ""}
-              </h1>
+              {!onImages ? (
+                <h1 className="min-w-0 truncate font-medium text-muted-foreground max-sm:sr-only sm:max-w-[45%]">
+                  {conv?.title ?? outgoing?.text ?? ""}
+                </h1>
+              ) : null}
               <div className="flex flex-1 items-center justify-end gap-1">
                 {(conv?.mode ?? mode) === "mock" ? <SampleBadge className="mr-1 hidden min-[440px]:block" /> : null}
                 {canShowMedia ? (
@@ -644,105 +677,124 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
                 ) : null}
               </div>
             </header>
-            <div
-              ref={scrollRef}
-              className="fade-edges flex-1 [scrollbar-gutter:stable_both-edges] overflow-y-auto overscroll-contain"
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                const last = lastScroll.current;
-                lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
-                const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                // Content changing height also moves the scroll position. Only the user scrolling
-                // up, with the height unchanged, stops the chat from following new results.
-                if (near) atBottom.current = true;
-                else if (el.scrollHeight === last.height && el.scrollTop < last.top) atBottom.current = false;
-                setScrolledUp(!atBottom.current);
-              }}
-            >
-              <div
-                ref={contentRef}
-                className="mx-auto w-full max-w-[816px] space-y-9 px-4 py-7 text-[17px] leading-normal sm:px-7"
-              >
-                {convState === "loading" ? (
-                  <div className="space-y-4">
-                    <div className="ml-auto h-12 w-1/2 animate-pulse rounded-3xl bg-surface" />
-                    <div className="aspect-square w-full max-w-[440px] animate-pulse rounded-[22px] bg-panel" />
-                  </div>
-                ) : null}
-                {convState === "missing" ? (
-                  <div className="py-20 text-center">
-                    <p className="text-2xl font-medium tracking-tight text-balance">
-                      {visiting ? "Sign in to open this chat." : "This chat doesn\u2019t exist anymore."}
-                    </p>
-                    {visiting ? (
-                      <Link href="/login" className={buttonClass("primary", "lg", "mt-6")}>
-                        Sign in
-                      </Link>
-                    ) : (
-                      <Button size="lg" variant="primary" className="mt-6" onClick={newChat}>
-                        Start a new chat
-                      </Button>
-                    )}
-                  </div>
-                ) : null}
-                {convState === "error" ? (
-                  <div className="py-20 text-center">
-                    <p className="text-2xl font-medium tracking-tight text-balance">
-                      Couldn&apos;t load this chat. Check that the app is still running.
-                    </p>
-                    <Button size="lg" variant="primary" className="mt-6" onClick={() => setConvState("loading")}>
-                      Try again
-                    </Button>
-                  </div>
-                ) : null}
-                {convState === "idle"
-                  ? turns.map((t) => (
-                      <TurnView
-                        key={t.id}
-                        turn={t}
-                        demo={(conv?.mode ?? mode) === "mock"}
-                        actions={actions}
-                        busy={busy}
-                        refresh={stops[t.id] ?? 0}
-                        onStatus={onStatus}
-                        onResults={onResults}
-                        onRetry={(turn) => resend(turn, false)}
-                        onRegenerate={(turn) => resend(turn, true)}
-                      />
-                    ))
-                  : null}
-                {outgoing ? (
-                  <SendingTurn
-                    turn={{
-                      text: outgoing.text,
-                      attachments: outgoing.attachments,
-                      artifactRefs: outgoing.refs,
-                      refMode: outgoing.refMode,
-                      shape: outgoing.shape,
-                      since: outgoing.since,
-                    }}
-                  />
-                ) : null}
-              </div>
-            </div>
-            {convState === "idle" || convState === "loading" ? (
-              <div className="relative mx-auto w-full max-w-[816px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-7 sm:pb-6">
-                {scrolledUp ? (
-                  <Button
-                    size="icon"
-                    aria-label="Scroll to the latest"
-                    title="Scroll to the latest"
-                    className="absolute -top-14 left-1/2 -translate-x-1/2 bg-surface-2 shadow-lg shadow-black/40 hover:bg-border"
-                    onClick={() =>
-                      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
-                    }
+            {onImages ? (
+              <>
+                {problem ? <div className="px-4 sm:px-7">{problem}</div> : null}
+                <ImagesView
+                  key={listEdits}
+                  // A free photo can't be edited, and a chat only continues with the engine that made it.
+                  canEdit={(image) => image.mode === mode && freePhoto === null}
+                  onEdit={(image) => {
+                    editNext.current = image;
+                    router.push(`/c/${image.conversationId}`);
+                  }}
+                  onNew={newChat}
+                  visiting={visiting}
+                />
+              </>
+            ) : (
+              <>
+                <div
+                  ref={scrollRef}
+                  className="fade-edges flex-1 [scrollbar-gutter:stable_both-edges] overflow-y-auto overscroll-contain"
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    const last = lastScroll.current;
+                    lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
+                    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+                    // Content changing height also moves the scroll position. Only the user scrolling
+                    // up, with the height unchanged, stops the chat from following new results.
+                    if (near) atBottom.current = true;
+                    else if (el.scrollHeight === last.height && el.scrollTop < last.top) atBottom.current = false;
+                    setScrolledUp(!atBottom.current);
+                  }}
+                >
+                  <div
+                    ref={contentRef}
+                    className="mx-auto w-full max-w-[816px] space-y-9 px-4 py-7 text-[17px] leading-normal sm:px-7"
                   >
-                    <ArrowDown className="h-5 w-5" />
-                  </Button>
+                    {convState === "loading" ? (
+                      <div className="space-y-4">
+                        <div className="ml-auto h-12 w-1/2 animate-pulse rounded-3xl bg-surface" />
+                        <div className="aspect-square w-full max-w-[440px] animate-pulse rounded-[22px] bg-panel" />
+                      </div>
+                    ) : null}
+                    {convState === "missing" ? (
+                      <div className="py-20 text-center">
+                        <p className="text-2xl font-medium tracking-tight text-balance">
+                          {visiting ? "Sign in to open this chat." : "This chat doesn\u2019t exist anymore."}
+                        </p>
+                        {visiting ? (
+                          <Link href="/login" className={buttonClass("primary", "lg", "mt-6")}>
+                            Sign in
+                          </Link>
+                        ) : (
+                          <Button size="lg" variant="primary" className="mt-6" onClick={newChat}>
+                            Start a new chat
+                          </Button>
+                        )}
+                      </div>
+                    ) : null}
+                    {convState === "error" ? (
+                      <div className="py-20 text-center">
+                        <p className="text-2xl font-medium tracking-tight text-balance">
+                          Couldn&apos;t load this chat. Check that the app is still running.
+                        </p>
+                        <Button size="lg" variant="primary" className="mt-6" onClick={() => setConvState("loading")}>
+                          Try again
+                        </Button>
+                      </div>
+                    ) : null}
+                    {convState === "idle"
+                      ? turns.map((t) => (
+                          <TurnView
+                            key={t.id}
+                            turn={t}
+                            demo={(conv?.mode ?? mode) === "mock"}
+                            actions={actions}
+                            busy={busy}
+                            refresh={stops[t.id] ?? 0}
+                            onStatus={onStatus}
+                            onResults={onResults}
+                            onRetry={(turn) => resend(turn, false)}
+                            onRegenerate={(turn) => resend(turn, true)}
+                          />
+                        ))
+                      : null}
+                    {outgoing ? (
+                      <SendingTurn
+                        turn={{
+                          text: outgoing.text,
+                          attachments: outgoing.attachments,
+                          artifactRefs: outgoing.refs,
+                          refMode: outgoing.refMode,
+                          shape: outgoing.shape,
+                          since: outgoing.since,
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+                {convState === "idle" || convState === "loading" ? (
+                  <div className="relative mx-auto w-full max-w-[816px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-7 sm:pb-6">
+                    {scrolledUp ? (
+                      <Button
+                        size="icon"
+                        aria-label="Scroll to the latest"
+                        title="Scroll to the latest"
+                        className="absolute -top-14 left-1/2 -translate-x-1/2 bg-surface-2 shadow-lg shadow-black/40 hover:bg-border"
+                        onClick={() =>
+                          scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
+                        }
+                      >
+                        <ArrowDown className="h-5 w-5" />
+                      </Button>
+                    ) : null}
+                    {composer}
+                  </div>
                 ) : null}
-                {composer}
-              </div>
-            ) : null}
+              </>
+            )}
           </>
         )}
       </main>

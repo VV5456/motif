@@ -8,6 +8,7 @@ import {
   type AttachmentKind,
   type ConversationDTO,
   type ConversationSummaryDTO,
+  type ImageDTO,
   type TurnDTO,
 } from "../api-types";
 import type { Shape } from "../shapes";
@@ -303,6 +304,31 @@ export function hasImages(userId: string, conversationId: string): boolean {
   return !!db()
     .prepare(`SELECT 1 FROM artifacts WHERE conversation_id = ? AND ${OWN_CHAT} AND media_type = 'image' LIMIT 1`)
     .get(conversationId, userId);
+}
+
+/** Pictures from all of a user's chats, newest first, starting after one already shown. */
+export function listImages(userId: string, limit: number, after?: { createdAt: number; id: string }): ImageDTO[] {
+  const rows = db()
+    .prepare(
+      `SELECT a.fal_artifact_id AS id, a.created_at, c.id AS conversation_id, c.title, c.mode
+       FROM artifacts a JOIN conversations c ON c.id = a.conversation_id
+       WHERE c.user_id = ? AND a.media_type = 'image' AND (a.created_at, a.fal_artifact_id) < (?, ?)
+       ORDER BY a.created_at DESC, a.fal_artifact_id DESC LIMIT ?`,
+    )
+    .all(userId, after?.createdAt ?? Number.MAX_SAFE_INTEGER, after?.id ?? "", limit) as {
+    id: string;
+    created_at: number;
+    conversation_id: string;
+    title: string | null;
+    mode: AgentMode;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    conversationId: r.conversation_id,
+    title: r.title || "Untitled chat",
+    mode: r.mode,
+    createdAt: r.created_at,
+  }));
 }
 
 export function getArtifactByFalId(userId: string, falArtifactId: string): ArtifactRow | undefined {

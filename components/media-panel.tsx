@@ -109,7 +109,8 @@ function Section({ title, count, children }: { title: string; count: number; chi
   );
 }
 
-function Thumb({
+/** A square picture that opens at full size. */
+export function Thumb({
   id,
   isVideo,
   label,
@@ -166,6 +167,7 @@ function Thumb({
           <img
             src={src}
             alt={label}
+            loading="lazy"
             className="h-full w-full object-cover"
             onLoad={() => setLoaded(true)}
             onError={onError}

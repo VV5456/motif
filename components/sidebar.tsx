@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- thumbnails come from our own API */
-import { Check, ImageIcon, LogOut, MessageSquare, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, ImageIcon, Images, LogOut, MessageSquare, Pencil, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { ConversationSummaryDTO } from "@/lib/api-types";
@@ -15,6 +15,8 @@ export function Sidebar({
   onReload,
   onSelect,
   onNew,
+  onImages,
+  imagesOpen,
   onClose,
   onRename,
   onDelete,
@@ -28,6 +30,9 @@ export function Sidebar({
   onReload: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
+  /** Called when "My images" is followed. */
+  onImages: () => void;
+  imagesOpen: boolean;
   onClose: () => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
@@ -46,6 +51,20 @@ export function Sidebar({
           </Button>
         </div>
       </div>
+      <Link
+        href="/images"
+        aria-current={imagesOpen ? "page" : undefined}
+        onClick={onImages}
+        className={cn(
+          "flex shrink-0 items-center gap-3.5 rounded-[22px] p-2 font-semibold transition",
+          imagesOpen ? "bg-surface-2" : "hover:bg-surface",
+        )}
+      >
+        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[15px] bg-surface text-muted-foreground">
+          <Images className="h-[22px] w-[22px]" />
+        </span>
+        My images
+      </Link>
       <nav aria-label="Your chats" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain">
         {state === "loading" && conversations.length === 0
           ? [0, 1, 2].map((i) => <div key={i} className="h-[72px] animate-pulse rounded-[22px] bg-surface" />)

@@ -9,6 +9,8 @@ import type {
   ConfigDTO,
   ConversationDTO,
   ConversationSummaryDTO,
+  ImageDTO,
+  ImagesDTO,
 } from "./api-types";
 
 export class ApiError extends Error {
@@ -72,6 +74,11 @@ export const api = {
   signOut: () => call<{ ok: true }>("/api/auth/logout", { method: "POST" }),
   conversations: () => call<ConversationSummaryDTO[]>("/api/conversations"),
   conversation: (id: string) => call<ConversationDTO>(`/api/conversations/${id}`),
+  /** The newest pictures, or the ones after `last`. */
+  images: (last?: ImageDTO) => {
+    const query = last ? `?${new URLSearchParams({ createdAt: String(last.createdAt), id: last.id })}` : "";
+    return call<ImagesDTO>(`/api/images${query}`);
+  },
   rename: (id: string, title: string) =>
     call<{ ok: true }>(`/api/conversations/${id}`, { ...json({ title }), method: "PATCH" }),
   remove: (id: string) => call<{ ok: true }>(`/api/conversations/${id}`, { method: "DELETE" }),
