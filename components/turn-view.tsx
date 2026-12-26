@@ -18,6 +18,8 @@ import type { TurnDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
 import { AgentOutput, StatusLine, type AnswerState } from "./agent-output";
 import type { ResultActions } from "./cards/media-card";
+import { shapeLabel } from "@/lib/shapes";
+import { ShapeIcon } from "./shape-picker";
 import { Button, formatUsd } from "./ui";
 
 interface Ended {
@@ -248,7 +250,7 @@ export function SendingTurn({ turn }: { turn: SentMessage & { since: number } })
   );
 }
 
-type SentMessage = Pick<TurnDTO, "text" | "attachments" | "artifactRefs" | "refMode">;
+type SentMessage = Pick<TurnDTO, "text" | "attachments" | "artifactRefs" | "refMode" | "shape">;
 
 function UserBubble({ turn }: { turn: SentMessage }) {
   const hasMedia = turn.attachments.length > 0 || turn.artifactRefs.length > 0;
@@ -290,6 +292,13 @@ function UserBubble({ turn }: { turn: SentMessage }) {
         <div className="max-w-[84%] rounded-3xl bg-surface-2 px-5 py-3 break-words whitespace-pre-wrap sm:max-w-[70%]">
           {turn.text}
         </div>
+      ) : null}
+      {turn.shape ? (
+        <p className="flex items-center gap-1.5 px-2 text-sm text-muted-foreground">
+          <ShapeIcon shape={turn.shape} className="h-4 w-4" />
+          <span className="sr-only">Shape: </span>
+          {shapeLabel(turn.shape)}
+        </p>
       ) : null}
     </div>
   );

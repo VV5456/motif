@@ -10,6 +10,7 @@ import {
   type ConversationSummaryDTO,
   type TurnDTO,
 } from "../api-types";
+import type { Shape } from "../shapes";
 import { db } from "./index";
 
 // ---- row types ---------------------------------------------------------------
@@ -66,6 +67,8 @@ export interface TurnInput {
   artifactRefs: { falArtifactId: string; mediaType: "image" | "video" }[];
   /** Missing in chats from before references existed; those were all edits. */
   refMode?: RefMode;
+  /** Missing in chats from before shapes could be picked. */
+  shape?: Shape | null;
   request: AgentRequest;
 }
 
@@ -328,6 +331,7 @@ function turnDTO(userId: string, row: TurnRow): TurnDTO {
     attachments,
     artifactRefs,
     refMode: input.refMode ?? "edit",
+    shape: input.shape ?? null,
     responseId: row.response_id,
     snapshot: row.last_snapshot_json ? JSON.parse(row.last_snapshot_json) : null,
     errorMessage: row.error_message,

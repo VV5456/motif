@@ -120,7 +120,7 @@ describe("the free photo", () => {
   });
 
   it("asks the agent for one picture only", () => {
-    const context = { hasEarlierImages: false, refMode: null, again: false };
+    const context = { hasEarlierImages: false, refMode: null, shape: null, again: false };
     assert.match(noteFor({ ...context, onlyOne: true }), /Just one new image/);
     assert.doesNotMatch(noteFor({ ...context, onlyOne: false }), /Just one new image/);
   });

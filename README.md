@@ -74,7 +74,7 @@ While pictures are samples there's no limit of one, because they're free.
 | Command | What it does |
 | --- | --- |
 | `npm run build`, then `npm start` | Production build and server |
-| `npm test` | Builds the app and tests accounts, visitors, limits and the key switch (under a minute, no key needed) |
+| `npm test` | Builds the app and tests accounts, visitors, limits, shapes and the key switch (under a minute, no key needed) |
 | `npm run typecheck`, `npm run lint` | TypeScript and ESLint checks |
 | `npm run probe:live` | Sends one vague request with your key and saves the raw answers to `fixtures/` |
 
@@ -139,6 +139,7 @@ Each deploy stops the app for a moment. The volume holds everything, so turn on 
 | Make an image from a description | Yes | Yes | Yes |
 | Ask when a request is missing something, with clickable answers | Yes | Yes | Yes |
 | Follow-up edits ("make the cup red") in the same chat | Yes | Yes | Yes |
+| Pick a shape: Square, Portrait, Story or Wide | The menu only: samples keep their shape | Yes | No |
 | Several connected images, the later ones based on the first | Yes | Yes | Yes |
 | Edit a photo you add | Yes | Yes | Yes |
 | **Edit this** on a result | Yes | Yes | No |
@@ -160,7 +161,7 @@ The browser checks also covered seven screen sizes from 320 to 1920 px wide, inc
 sideways, and failed on any unexpected console error. They're scripts run by hand during
 development and aren't in this repo.
 
-`npm test` covers accounts, visitors and limits. It starts the built app on a temporary database, with a stand-in
+`npm test` covers accounts, visitors, limits and shapes. It starts the built app on a temporary database, with a stand-in
 for fal that blocks every other address (`tests/fake-fal.mjs`), and tries every API action signed out,
 with a bad session, as another user and as the owner. An API route without a test fails it.
 
@@ -176,6 +177,7 @@ send it. Or type your own:
 | *A coffee cup by the window in the day, then a matching one at night* | A plan, then each step in order, the second image built from the first |
 | *make the cup red*, after a result | An edit of the earlier image, without picking it |
 | *red version*, after a result | The agent asks whether you mean an edit or a new image |
+| Pick **Story 9:16** in the message box, then send | A tall picture on the real agent. The shape stays for the next message, and **Edit this** goes back to Auto |
 | Click the picture icon at the top of a chat | A side panel with every image in that chat |
 | Click any image | It opens at full size |
 | Add, paste or drop a photo, then say what to change | An edit, shown next to the original |
@@ -298,6 +300,8 @@ labelled ones instead, and **overwrites** the pictures there.
 - **Models are a request, not a limit.** The agent could still pick another model.
 - **Anyone who can reach the server can make a free photo** with your key, until `FREE_PHOTOS_USD` is spent. By
   default Next.js listens on your whole network; `npm run dev -- -H localhost` keeps it to your computer.
+- **A picked shape is a setting plus a request.** fal gets it both ways, but its agent makes the final call. After a
+  reload, the picker starts at Auto again.
 - **"One image" for a free photo is a request to the agent**, not a hard block. The total budget is the limit.
 - **A new private window counts as a new browser**, so one person can make up to 5 free photos a day.
 - **The limit of 5 trusts the host for the visitor's address.** A hosted copy needs a proxy that adds it to

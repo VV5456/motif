@@ -26,6 +26,7 @@ import {
 } from "@/lib/db/repository";
 import { agentErrorMessage, crossSiteError, jsonError, slowDown } from "@/lib/http";
 import { addressHash, clientAddress, countFreeTry, countMessage, countVisitorMessage, countVisitorSample } from "@/lib/rate-limit";
+import { SHAPE_IDS } from "@/lib/shapes";
 import { canStart, hold, overBudget, release } from "@/lib/spending";
 
 const MAX_TEXT = 4000;
@@ -38,6 +39,7 @@ const Body = z.object({
   attachmentIds: z.array(z.string()).default([]),
   artifactRefs: z.array(z.string()).max(4).default([]),
   refMode: z.enum(["edit", "reference"]).default("edit"),
+  shape: z.enum(SHAPE_IDS).nullable().default(null),
   again: z.boolean().default(false),
 });
 
@@ -49,7 +51,7 @@ export async function POST(request: Request) {
   if (caller instanceof Response) return caller;
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("Invalid request.", 400);
-  const { text, attachmentIds, artifactRefs, refMode, again } = parsed.data;
+  const { text, attachmentIds, artifactRefs, refMode, shape, again } = parsed.data;
   if (!text.trim() && attachmentIds.length === 0 && artifactRefs.length === 0) {
     return jsonError("Describe what you want to make.", 400);
   }
@@ -157,7 +159,7 @@ export async function POST(request: Request) {
     id: turnId,
     conversationId,
     idempotencyKey,
-    input: { text: text.trim(), attachmentIds, artifactRefs: refs, refMode, request: agentRequest },
+    input: { text: text.trim(), attachmentIds, artifactRefs: refs, refMode, shape, request: agentRequest },
   });
   linkAttachments(user.id, attachmentIds, turnId);
 
@@ -166,6 +168,7 @@ export async function POST(request: Request) {
       idempotencyKey,
       hasEarlierImages: !!existing && hasImages(user.id, existing.id),
       refMode: refs.length > 0 ? refMode : null,
+      shape,
       again,
       onlyOne: live && visiting,
     });

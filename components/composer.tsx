@@ -6,6 +6,8 @@ import { forwardRef, useImperativeHandle, useRef, type Dispatch, type SetStateAc
 import type { RefMode } from "@/lib/agent/types";
 import type { ArtifactRefDTO, AttachmentDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
+import type { Shape } from "@/lib/shapes";
+import { ShapePicker } from "./shape-picker";
 import { Button, cn } from "./ui";
 
 export interface PendingAttachment {
@@ -22,9 +24,11 @@ export interface Draft {
   attachments: PendingAttachment[];
   refs: ArtifactRefDTO[];
   refMode: RefMode;
+  /** Null is Auto. */
+  shape: Shape | null;
 }
 
-export const emptyDraft: Draft = { text: "", attachments: [], refs: [], refMode: "edit" };
+export const emptyDraft: Draft = { text: "", attachments: [], refs: [], refMode: "edit", shape: null };
 
 export interface ComposerHandle {
   focus: () => void;
@@ -52,11 +56,13 @@ export const Composer = forwardRef<
     autoFocus?: boolean;
     /** Whether pictures and links can be added to a message. */
     canAddPhotos: boolean;
+    /** New pictures are samples. */
+    sample: boolean;
     /** Sits on a picture. */
     glass?: boolean;
   }
 >(function Composer(
-  { draft, setDraft, onSend, onStop, running, stopping, sending, placeholder, autoFocus, canAddPhotos, glass },
+  { draft, setDraft, onSend, onStop, running, stopping, sending, placeholder, autoFocus, canAddPhotos, sample, glass },
   ref,
 ) {
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -118,7 +124,7 @@ export const Composer = forwardRef<
   return (
     <div
       className={cn(
-        "flex flex-col gap-1 rounded-[32px] p-2 focus-within:outline-1 focus-within:outline-foreground/30",
+        "relative flex flex-col gap-1 rounded-[32px] p-2 focus-within:outline-1 focus-within:outline-foreground/30",
         glass ? "bg-[rgb(28_30_32/0.78)] backdrop-blur-2xl" : "bg-surface",
       )}
     >
@@ -177,6 +183,7 @@ export const Composer = forwardRef<
             <Plus className="h-[22px] w-[22px]" />
           </Button>
         ) : null}
+        <ShapePicker shape={draft.shape} onPick={(shape) => setDraft((d) => ({ ...d, shape }))} sample={sample} />
         <textarea
           ref={textRef}
           autoFocus={autoFocus}
@@ -204,10 +211,7 @@ export const Composer = forwardRef<
           }}
           aria-label="Message"
           placeholder={placeholder}
-          className={cn(
-            "field-sizing-content block max-h-48 min-h-12 min-w-0 flex-1 resize-none bg-transparent py-3 text-[17px] leading-6 outline-none placeholder:text-muted-foreground",
-            !canAddPhotos && "pl-4",
-          )}
+          className="field-sizing-content block max-h-48 min-h-12 min-w-0 flex-1 resize-none bg-transparent py-3 text-[17px] leading-6 outline-none placeholder:text-muted-foreground"
         />
         {running ? (
           <Button

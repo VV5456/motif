@@ -6,6 +6,7 @@ import type {
   AgentResponseView,
   RefMode,
 } from "./types";
+import type { Shape } from "../shapes";
 import { LiveAgent } from "./live";
 import { MockAgent } from "./mock";
 
@@ -48,6 +49,8 @@ export interface TurnContext {
   hasEarlierImages: boolean;
   /** Set when the user picked earlier results for this message. */
   refMode: RefMode | null;
+  /** The shape the user picked, or null to go by the description. */
+  shape: Shape | null;
   /** The user asked for another version of a message they already sent. */
   again: boolean;
   /** A visitor's free photo, so one image whatever they ask for. */

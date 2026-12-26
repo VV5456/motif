@@ -10,6 +10,8 @@ const PRICE_USD = Number(process.env.FAKE_PRICE_USD ?? "0.05");
 /** While this file exists, prices aren't ready yet. */
 const UNPRICED_FLAG = process.env.FAKE_UNPRICED_FLAG;
 const LOG = process.env.FAKE_LOG;
+/** Where each message sent to the agent is written, one JSON object a line. */
+const SENT = process.env.FAKE_SENT;
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -50,6 +52,7 @@ function finish(run) {
 }
 
 function create(body) {
+  if (SENT) fs.appendFileSync(SENT, `${JSON.stringify(body)}\n`);
   const text = body.input[0].content.map((c) => c.text ?? "").join(" ");
   if (text.includes("[refuse]")) return failure(403, "This request isn't allowed.");
   const run = {

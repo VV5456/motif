@@ -16,6 +16,7 @@ import {
   type TurnDTO,
 } from "@/lib/api-types";
 import { ApiError, api, goToSignIn, setAccount } from "@/lib/client-api";
+import type { Shape } from "@/lib/shapes";
 import { SampleBadge } from "./chrome";
 import { Composer, emptyDraft, type ComposerHandle, type Draft } from "./composer";
 import { MediaPanel } from "./media-panel";
@@ -29,6 +30,7 @@ interface Payload {
   attachments: AttachmentDTO[];
   refs: ArtifactRefDTO[];
   refMode: RefMode;
+  shape: Shape | null;
   /** Another version of a message already sent. */
   again?: boolean;
 }
@@ -105,8 +107,8 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
       setSendError(null);
       setOutgoing(null);
       setDrawer(false);
-      // Picked results belong to the chat we're leaving.
-      setDraft((d) => (d.refs.length ? { ...d, refs: [] } : d));
+      // Picked results and the shape belong to the chat we're leaving.
+      setDraft((d) => (d.refs.length || d.shape ? { ...d, refs: [], shape: null } : d));
       setConv(null);
       setTurns([]);
       setResults({});
@@ -176,7 +178,8 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
     setSending(true);
     setSendError(null);
     setOutgoing({ ...payload, since: Date.now() });
-    if (sentDraft) setDraft(emptyDraft);
+    // The shape stays, so the next picture in this chat matches.
+    if (sentDraft) setDraft({ ...emptyDraft, shape: sentDraft.shape });
     const addTurn = (
       saved: { conversationId: string; turnId: string },
       rest: Pick<TurnDTO, "status" | "responseId" | "snapshot" | "errorMessage">,
@@ -200,6 +203,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
           attachments: payload.attachments,
           artifactRefs: payload.refs,
           refMode: payload.refMode,
+          shape: payload.shape,
           costUsd: null,
           createdAt: Date.now(),
           ...rest,
@@ -213,6 +217,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
         attachmentIds: payload.attachments.map((a) => a.id),
         artifactRefs: payload.refs.map((r) => r.falArtifactId),
         refMode: payload.refMode,
+        shape: payload.shape,
         again: payload.again,
       });
       const here = stillHere();
@@ -249,7 +254,8 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
 
   const sendDraft = () => {
     const ready = draft.attachments.filter((a) => a.status === "ready" && a.dto).map((a) => a.dto!);
-    void send({ text: draft.text.trim(), attachments: ready, refs: draft.refs, refMode: draft.refMode }, draft);
+    const { refs, refMode, shape } = draft;
+    void send({ text: draft.text.trim(), attachments: ready, refs, refMode, shape }, draft);
   };
 
   const stop = async () => {
@@ -272,6 +278,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
       attachments: turn.attachments,
       refs: turn.artifactRefs,
       refMode: turn.refMode,
+      shape: turn.shape,
       again,
     });
 
@@ -283,7 +290,8 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
 
   const actions = {
     onEdit: (artifact: AgentArtifact) => {
-      setDraft((d) => ({ ...d, refs: [refFor(artifact)], refMode: "edit" }));
+      // Back to Auto, so a small change doesn't also reshape the picture.
+      setDraft((d) => ({ ...d, refs: [refFor(artifact)], refMode: "edit", shape: null }));
       composerRef.current?.focus();
     },
     onReference: (artifact: AgentArtifact) => {
@@ -451,6 +459,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
         sending={sending}
         autoFocus
         canAddPhotos={canAddPhotos}
+        sample={(conv?.mode ?? mode) === "mock"}
         glass={showEmpty}
         placeholder={placeholder}
       />
@@ -709,6 +718,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
                       attachments: outgoing.attachments,
                       artifactRefs: outgoing.refs,
                       refMode: outgoing.refMode,
+                      shape: outgoing.shape,
                       since: outgoing.since,
                     }}
                   />

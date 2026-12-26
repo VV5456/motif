@@ -1,5 +1,6 @@
 // Shapes the API returns to the browser. Snapshots stay in the SDK's own types.
 import type { AgentMode, AgentResponseView, RefMode, TurnStatus } from "./agent/types";
+import type { Shape } from "./shapes";
 
 export interface ConfigDTO {
   /** "mock" means new pictures are samples. */
@@ -52,6 +53,8 @@ export interface TurnDTO {
   artifactRefs: ArtifactRefDTO[];
   /** What the picked results are for. Only means something when there are some. */
   refMode: RefMode;
+  /** The shape picked for it. Null is Auto. */
+  shape: Shape | null;
   responseId: string | null;
   snapshot: AgentResponseView | null;
   errorMessage: string | null;
@@ -79,6 +82,7 @@ export interface ChatRequestBody {
   attachmentIds: string[];
   artifactRefs: string[];
   refMode: RefMode;
+  shape: Shape | null;
   /** Asks for another version of a message already sent. */
   again?: boolean;
 }

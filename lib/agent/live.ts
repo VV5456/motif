@@ -25,7 +25,11 @@ export class LiveAgent implements AgentGateway {
   async start(req: AgentRequest, opts: { idempotencyKey: string } & TurnContext) {
     const request: AgentRequest = {
       ...withPreferences(req, opts),
-      fal: { on_ambiguity: "ask", ...req.fal },
+      fal: {
+        on_ambiguity: "ask",
+        ...(opts.shape ? { generation_settings_overrides: { preferences: { aspect_ratio: opts.shape } } } : {}),
+        ...req.fal,
+      },
     };
     return toView(
       await this.fal.agent.responses.create(request, { idempotencyKey: opts.idempotencyKey }),
