@@ -1,16 +1,20 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- media comes from our own API; next/image adds nothing here */
-import { Download, ImageOff, Images, Pencil, RotateCw, X } from "lucide-react";
+import { Download, ImageOff, Images, Pencil, RotateCw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentArtifact } from "@/lib/agent/types";
 import { artifactMedia, modelName } from "@/lib/agent/view";
 import { downloadUrl, mediaUrl } from "@/lib/api-types";
+import { ApiError } from "@/lib/client-api";
+import { useDeletedPictures } from "../deleted-pictures";
 import { Button, Tiles, buttonClass, cn, formatElapsed, useElapsed } from "../ui";
 
 export interface ResultActions {
   onEdit: (artifact: AgentArtifact) => void;
   onReference: (artifact: AgentArtifact) => void;
+  /** Deletes a result for good. Fails with a message to show. */
+  onDelete: (id: string) => Promise<void>;
 }
 
 const MAX_RETRIES = 3;
@@ -59,6 +63,22 @@ export function MediaCard({
   const alt = model ? `Made with ${model}` : "Result";
   const waiting = !loaded && !broken && !isVideo;
   const width = fill ? "w-full" : "w-full max-w-[440px]";
+  const deleted = useDeletedPictures().has(artifact.id);
+
+  if (deleted) {
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="flex items-center gap-2.5 rounded-[22px] bg-panel px-5 py-4 text-muted-foreground">
+          <Trash2 className="h-[18px] w-[18px] shrink-0" /> You deleted this picture
+        </p>
+        {onRegenerate ? (
+          <Button disabled={disabled} title="Make another version of this" onClick={onRegenerate}>
+            <RotateCw className="h-[18px] w-[18px]" /> Regenerate
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <figure className="appear @container min-w-0">
@@ -124,7 +144,12 @@ export function MediaCard({
         />
       </figcaption>
       {viewing ? (
-        <Viewer src={src} alt={alt} onClose={() => setViewing(false)}>
+        <Viewer
+          src={src}
+          alt={alt}
+          onClose={() => setViewing(false)}
+          onDelete={() => actions.onDelete(artifact.id)}
+        >
           <ResultButtons
             glass
             artifact={artifact}
@@ -235,14 +260,18 @@ export function Viewer({
   alt,
   isVideo,
   onClose,
+  onDelete,
   children,
 }: {
   src: string;
   alt: string;
   isVideo?: boolean;
   onClose: () => void;
+  /** Offers Delete, after asking. Whoever shows this takes it away once the picture is gone. */
+  onDelete?: () => Promise<void>;
   children: React.ReactNode;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -253,8 +282,14 @@ export function Viewer({
       ref={ref}
       aria-label="Full size picture"
       onClose={onClose}
+      onCancel={(e) => {
+        // Escape first takes back the question.
+        if (!confirming) return;
+        e.preventDefault();
+        setConfirming(false);
+      }}
       onClick={(e) => {
-        if (!(e.target as Element).closest("img, video, button, a")) onClose();
+        if (!(e.target as Element).closest("img, video, button, a, [role=alertdialog]")) onClose();
       }}
       className="m-0 h-dvh max-h-none w-screen max-w-none bg-black text-foreground"
     >
@@ -265,13 +300,64 @@ export function Viewer({
           <img src={src} alt={alt} className={media} />
         )}
       </div>
-      <div className="@container absolute inset-x-4 top-4 flex justify-end gap-2">
+      <div className="@container absolute inset-x-4 top-4 flex justify-end gap-1.5 sm:gap-2">
         {children}
+        {onDelete ? (
+          <Button size="icon" variant="glass" aria-label="Delete" title="Delete" onClick={() => setConfirming(true)}>
+            <Trash2 className="h-[18px] w-[18px]" />
+          </Button>
+        ) : null}
         <Button size="icon" variant="glass" aria-label="Close" title="Close" onClick={onClose}>
           <X className="h-5 w-5" />
         </Button>
       </div>
+      {confirming && onDelete ? <ConfirmDelete onDelete={onDelete} onKeep={() => setConfirming(false)} /> : null}
     </dialog>
+  );
+}
+
+function ConfirmDelete({ onDelete, onKeep }: { onDelete: () => Promise<void>; onKeep: () => void }) {
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby="delete-title"
+      aria-describedby="delete-detail"
+      className="absolute inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] mx-auto max-w-md rounded-[28px] bg-panel p-5 shadow-xl shadow-black/60"
+    >
+      <h2 id="delete-title" className="text-xl font-medium tracking-tight">
+        Delete this picture?
+      </h2>
+      <p id="delete-detail" className="mt-1.5 text-[15px] text-muted-foreground">
+        You can&apos;t undo this, so download it first if you want to keep it.
+      </p>
+      {error ? (
+        <p role="alert" className="mt-2 text-[15px] text-danger">
+          {error}
+        </p>
+      ) : null}
+      <div className="mt-4 flex justify-end gap-2">
+        <Button autoFocus variant="primary" disabled={deleting} onClick={onKeep}>
+          Keep
+        </Button>
+        <Button
+          loading={deleting}
+          onClick={async () => {
+            setDeleting(true);
+            setError(null);
+            try {
+              await onDelete();
+            } catch (err) {
+              setError(err instanceof ApiError ? err.message : "Couldn't delete that picture. Try again.");
+              setDeleting(false);
+            }
+          }}
+        >
+          Delete
+        </Button>
+      </div>
+    </div>
   );
 }
 

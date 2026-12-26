@@ -20,6 +20,7 @@ import { ApiError, api, goToSignIn, setAccount } from "@/lib/client-api";
 import type { Shape } from "@/lib/shapes";
 import { SampleBadge } from "./chrome";
 import { Composer, emptyDraft, type ComposerHandle, type Draft } from "./composer";
+import { DeletedPictures } from "./deleted-pictures";
 import { ImagesView } from "./images-view";
 import { MediaPanel } from "./media-panel";
 import { Sidebar } from "./sidebar";
@@ -81,6 +82,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
   const [results, setResults] = useState<Record<string, AgentArtifact[]>>({});
   /** Goes up when a chat is renamed or deleted, so My images is read again. */
   const [listEdits, setListEdits] = useState(0);
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
   const composerRef = useRef<ComposerHandle>(null);
 
   const refreshList = useCallback(() => {
@@ -138,6 +140,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
         if (cancelled) return;
         setConv({ id: dto.conversation.id, title: dto.conversation.title, mode: dto.conversation.mode });
         setTurns(dto.turns);
+        setDeleted((d) => new Set([...d, ...dto.deletedPictures]));
         setConvState("idle");
         const image = editNext.current;
         editNext.current = null;
@@ -308,7 +311,15 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
     previewUrl: artifactFile(artifact) ? mediaUrl(artifact.id) : "",
   });
 
+  const deletePicture = async (id: string) => {
+    await api.removePicture(id);
+    setDeleted((d) => new Set([...d, id]));
+    setDraft((d) => ({ ...d, refs: d.refs.filter((r) => r.falArtifactId !== id) }));
+    refreshList();
+  };
+
   const actions = {
+    onDelete: deletePicture,
     onEdit: (artifact: AgentArtifact) => {
       setDraft((d) => startEdit(d, refFor(artifact)));
       composerRef.current?.focus();
@@ -328,6 +339,7 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
     if (!window.matchMedia("(min-width: 80rem)").matches) setMediaOpen(false);
   };
   const panelActions = {
+    onDelete: deletePicture,
     onEdit: (a: AgentArtifact) => {
       closeMediaIfCovering();
       actions.onEdit(a);
@@ -502,324 +514,327 @@ export function ChatApp({ initial }: { initial: ConfigDTO }) {
   const canShowMedia = !showEmpty && !onImages && convState !== "missing" && convState !== "error";
 
   return (
-    <div
-      className="relative flex h-dvh overflow-hidden"
-      onKeyDown={(e) => {
-        // Escape in the full-size view only closes that view.
-        if (e.key !== "Escape" || (e.target as Element).closest("dialog")) return;
-        setDrawer(false);
-        closeMediaIfCovering();
-      }}
-      onDragOver={(e) => {
-        if (!hasFiles(e)) return;
-        e.preventDefault();
-        setDropping(!otherMode && !onImages && canAddPhotos);
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
-      }}
-      onDrop={(e) => {
-        if (!hasFiles(e)) return;
-        e.preventDefault();
-        setDropping(false);
-        composerRef.current?.addFiles(Array.from(e.dataTransfer.files));
-      }}
-    >
-      {dropping ? (
-        <div className="pointer-events-none fixed inset-0 z-50 bg-background/85 p-4">
-          <div className="flex h-full flex-col items-center justify-center gap-6 rounded-[28px] border-2 border-dashed border-foreground text-center">
-            <ImagePlus className="h-12 w-12" strokeWidth={1.5} />
-            <p className="text-[34px] leading-tight font-medium tracking-tight text-balance sm:text-[56px]">
-              Drop your photo to use it
-            </p>
-          </div>
-        </div>
-      ) : null}
-
-      {/* The chat list slides over the page. */}
+    <DeletedPictures value={deleted}>
       <div
-        aria-hidden
-        onClick={() => setDrawer(false)}
-        className={cn(
-          "fixed inset-0 z-40 bg-black/60 transition-opacity duration-200",
-          !drawer && "pointer-events-none opacity-0",
-        )}
-      />
-      <aside
-        ref={drawerRef}
-        inert={!drawer}
-        className={cn(
-          "fixed inset-y-0 left-0 z-40 w-full bg-panel transition-transform duration-200 motion-reduce:transition-none sm:w-[400px] sm:rounded-r-[28px]",
-          !drawer && "-translate-x-full",
-        )}
+        className="relative flex h-dvh overflow-hidden"
+        onKeyDown={(e) => {
+          // Escape in the full-size view only closes that view.
+          if (e.key !== "Escape" || (e.target as Element).closest("dialog")) return;
+          setDrawer(false);
+          closeMediaIfCovering();
+        }}
+        onDragOver={(e) => {
+          if (!hasFiles(e)) return;
+          e.preventDefault();
+          setDropping(!otherMode && !onImages && canAddPhotos);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+        }}
+        onDrop={(e) => {
+          if (!hasFiles(e)) return;
+          e.preventDefault();
+          setDropping(false);
+          composerRef.current?.addFiles(Array.from(e.dataTransfer.files));
+        }}
       >
-        <Sidebar
-          conversations={conversations}
-          activeId={conv?.id ?? null}
-          state={listState}
-          username={username}
-          onSignOut={async () => {
-            try {
-              await api.signOut();
-              goToSignIn();
-            } catch {
-              setDrawer(false);
-              setSendError({ message: "Couldn't sign you out. Try again." });
-            }
-          }}
-          onReload={refreshList}
-          onClose={() => setDrawer(false)}
-          onSelect={(id) => {
-            router.push(`/c/${id}`);
-            leaveDrawer();
-          }}
-          onNew={newChat}
-          onImages={leaveDrawer}
-          imagesOpen={onImages}
-          onRename={async (id, title) => {
-            try {
-              await api.rename(id, title);
-              setConv((c) => (c?.id === id ? { ...c, title } : c));
-              refreshList();
-              setListEdits((n) => n + 1);
-            } catch {
-              setSendError({ message: "Couldn't rename that chat. Try again." });
-            }
-          }}
-          onDelete={async (id) => {
-            try {
-              await api.remove(id);
-              if (conv?.id === id) router.push("/");
-              refreshList();
-              setListEdits((n) => n + 1);
-            } catch (err) {
-              setSendError({
-                message: err instanceof ApiError ? err.message : "Couldn't delete that chat.",
-              });
-            }
-          }}
+        {dropping ? (
+          <div className="pointer-events-none fixed inset-0 z-50 bg-background/85 p-4">
+            <div className="flex h-full flex-col items-center justify-center gap-6 rounded-[28px] border-2 border-dashed border-foreground text-center">
+              <ImagePlus className="h-12 w-12" strokeWidth={1.5} />
+              <p className="text-[34px] leading-tight font-medium tracking-tight text-balance sm:text-[56px]">
+                Drop your photo to use it
+              </p>
+            </div>
+          </div>
+        ) : null}
+
+        {/* The chat list slides over the page. */}
+        <div
+          aria-hidden
+          onClick={() => setDrawer(false)}
+          className={cn(
+            "fixed inset-0 z-40 bg-black/60 transition-opacity duration-200",
+            !drawer && "pointer-events-none opacity-0",
+          )}
         />
-      </aside>
+        <aside
+          ref={drawerRef}
+          inert={!drawer}
+          className={cn(
+            "fixed inset-y-0 left-0 z-40 w-full bg-panel transition-transform duration-200 motion-reduce:transition-none sm:w-[400px] sm:rounded-r-[28px]",
+            !drawer && "-translate-x-full",
+          )}
+        >
+          <Sidebar
+            conversations={conversations}
+            activeId={conv?.id ?? null}
+            state={listState}
+            username={username}
+            onSignOut={async () => {
+              try {
+                await api.signOut();
+                goToSignIn();
+              } catch {
+                setDrawer(false);
+                setSendError({ message: "Couldn't sign you out. Try again." });
+              }
+            }}
+            onReload={refreshList}
+            onClose={() => setDrawer(false)}
+            onSelect={(id) => {
+              router.push(`/c/${id}`);
+              leaveDrawer();
+            }}
+            onNew={newChat}
+            onImages={leaveDrawer}
+            imagesOpen={onImages}
+            onRename={async (id, title) => {
+              try {
+                await api.rename(id, title);
+                setConv((c) => (c?.id === id ? { ...c, title } : c));
+                refreshList();
+                setListEdits((n) => n + 1);
+              } catch {
+                setSendError({ message: "Couldn't rename that chat. Try again." });
+              }
+            }}
+            onDelete={async (id) => {
+              try {
+                await api.remove(id);
+                if (conv?.id === id) router.push("/");
+                refreshList();
+                setListEdits((n) => n + 1);
+              } catch (err) {
+                setSendError({
+                  message: err instanceof ApiError ? err.message : "Couldn't delete that chat.",
+                });
+              }
+            }}
+          />
+        </aside>
 
-      <main inert={drawer} className="flex min-w-0 flex-1 flex-col">
-        {showEmpty ? (
-          <StartScreen
-            photo={photo}
-            onIdea={pickIdea}
-            menu={
-              <>
-                <Button variant="glass" aria-label="Your chats" onClick={openDrawer}>
-                  <Menu className="h-5 w-5" />
-                  <span className="hidden sm:inline">Your chats</span>
-                </Button>
-                {/* On phones it's in the chat list. */}
-                <Link href="/images" className={buttonClass("glass", "md", "hidden sm:inline-flex")}>
-                  <Images className="h-5 w-5" /> My images
-                </Link>
-              </>
-            }
-            account={
-              <>
-                {mode === "mock" ? <SampleBadge glass className={cn(visiting && "hidden sm:block")} /> : null}
-                {visiting ? (
-                  <Link href="/login" className={buttonClass("primary")}>
-                    Sign in
-                  </Link>
-                ) : null}
-              </>
-            }
-          >
-            {composer}
-          </StartScreen>
-        ) : (
-          <>
-            <header className="flex shrink-0 items-center gap-3 p-2 sm:px-5 sm:py-3">
-              <div className="flex flex-1 items-center gap-1">
-                <button
-                  type="button"
-                  title="Start a new chat"
-                  onClick={newChat}
-                  className="flex h-11 cursor-pointer items-center gap-2.5 rounded-full px-2 text-xl font-semibold tracking-tight transition hover:text-foreground/80"
-                >
-                  <Mark /> Motif
-                </button>
-                <Button size="icon" variant="ghost" aria-label="Your chats" title="Your chats" onClick={openDrawer}>
-                  <Menu className="h-[22px] w-[22px]" />
-                </Button>
-              </div>
-              {!onImages ? (
-                <h1 className="min-w-0 truncate font-medium text-muted-foreground max-sm:sr-only sm:max-w-[45%]">
-                  {conv?.title ?? outgoing?.text ?? ""}
-                </h1>
-              ) : null}
-              <div className="flex flex-1 items-center justify-end gap-1">
-                {(conv?.mode ?? mode) === "mock" ? <SampleBadge className="mr-1 hidden min-[440px]:block" /> : null}
-                {canShowMedia ? (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className={cn(mediaOpen && "bg-surface-2")}
-                    aria-label={mediaOpen ? "Hide media" : "Show media"}
-                    aria-expanded={mediaOpen}
-                    title="Media in this chat"
-                    onClick={() => setMediaOpen(!mediaOpen)}
-                  >
-                    <ImageIcon className="h-[22px] w-[22px]" />
+        <main inert={drawer} className="flex min-w-0 flex-1 flex-col">
+          {showEmpty ? (
+            <StartScreen
+              photo={photo}
+              onIdea={pickIdea}
+              menu={
+                <>
+                  <Button variant="glass" aria-label="Your chats" onClick={openDrawer}>
+                    <Menu className="h-5 w-5" />
+                    <span className="hidden sm:inline">Your chats</span>
                   </Button>
-                ) : null}
-                <Button size="icon" variant="ghost" aria-label="New chat" title="New chat" onClick={newChat}>
-                  <Plus className="h-[22px] w-[22px]" />
-                </Button>
-                {visiting ? (
-                  <Link href="/login" className={buttonClass("primary", "md", "ml-1 hidden sm:inline-flex")}>
-                    Sign in
+                  {/* On phones it's in the chat list. */}
+                  <Link href="/images" className={buttonClass("glass", "md", "hidden sm:inline-flex")}>
+                    <Images className="h-5 w-5" /> My images
                   </Link>
-                ) : null}
-              </div>
-            </header>
-            {onImages ? (
-              <>
-                {problem ? <div className="px-4 sm:px-7">{problem}</div> : null}
-                <ImagesView
-                  key={listEdits}
-                  // A free photo can't be edited, and a chat only continues with the engine that made it.
-                  canEdit={(image) => image.mode === mode && freePhoto === null}
-                  onEdit={(image) => {
-                    editNext.current = image;
-                    router.push(`/c/${image.conversationId}`);
-                  }}
-                  onNew={newChat}
-                  visiting={visiting}
-                />
-              </>
-            ) : (
-              <>
-                <div
-                  ref={scrollRef}
-                  className="fade-edges flex-1 [scrollbar-gutter:stable_both-edges] overflow-y-auto overscroll-contain"
-                  onScroll={(e) => {
-                    const el = e.currentTarget;
-                    const last = lastScroll.current;
-                    lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
-                    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                    // Content changing height also moves the scroll position. Only the user scrolling
-                    // up, with the height unchanged, stops the chat from following new results.
-                    if (near) atBottom.current = true;
-                    else if (el.scrollHeight === last.height && el.scrollTop < last.top) atBottom.current = false;
-                    setScrolledUp(!atBottom.current);
-                  }}
-                >
-                  <div
-                    ref={contentRef}
-                    className="mx-auto w-full max-w-[816px] space-y-9 px-4 py-7 text-[17px] leading-normal sm:px-7"
+                </>
+              }
+              account={
+                <>
+                  {mode === "mock" ? <SampleBadge glass className={cn(visiting && "hidden sm:block")} /> : null}
+                  {visiting ? (
+                    <Link href="/login" className={buttonClass("primary")}>
+                      Sign in
+                    </Link>
+                  ) : null}
+                </>
+              }
+            >
+              {composer}
+            </StartScreen>
+          ) : (
+            <>
+              <header className="flex shrink-0 items-center gap-3 p-2 sm:px-5 sm:py-3">
+                <div className="flex flex-1 items-center gap-1">
+                  <button
+                    type="button"
+                    title="Start a new chat"
+                    onClick={newChat}
+                    className="flex h-11 cursor-pointer items-center gap-2.5 rounded-full px-2 text-xl font-semibold tracking-tight transition hover:text-foreground/80"
                   >
-                    {convState === "loading" ? (
-                      <div className="space-y-4">
-                        <div className="ml-auto h-12 w-1/2 animate-pulse rounded-3xl bg-surface" />
-                        <div className="aspect-square w-full max-w-[440px] animate-pulse rounded-[22px] bg-panel" />
-                      </div>
-                    ) : null}
-                    {convState === "missing" ? (
-                      <div className="py-20 text-center">
-                        <p className="text-2xl font-medium tracking-tight text-balance">
-                          {visiting ? "Sign in to open this chat." : "This chat doesn\u2019t exist anymore."}
-                        </p>
-                        {visiting ? (
-                          <Link href="/login" className={buttonClass("primary", "lg", "mt-6")}>
-                            Sign in
-                          </Link>
-                        ) : (
-                          <Button size="lg" variant="primary" className="mt-6" onClick={newChat}>
-                            Start a new chat
-                          </Button>
-                        )}
-                      </div>
-                    ) : null}
-                    {convState === "error" ? (
-                      <div className="py-20 text-center">
-                        <p className="text-2xl font-medium tracking-tight text-balance">
-                          Couldn&apos;t load this chat. Check that the app is still running.
-                        </p>
-                        <Button size="lg" variant="primary" className="mt-6" onClick={() => setConvState("loading")}>
-                          Try again
-                        </Button>
-                      </div>
-                    ) : null}
-                    {convState === "idle"
-                      ? turns.map((t) => (
-                          <TurnView
-                            key={t.id}
-                            turn={t}
-                            demo={(conv?.mode ?? mode) === "mock"}
-                            actions={actions}
-                            busy={busy}
-                            refresh={stops[t.id] ?? 0}
-                            onStatus={onStatus}
-                            onResults={onResults}
-                            onRetry={(turn) => resend(turn, false)}
-                            onRegenerate={(turn) => resend(turn, true)}
-                          />
-                        ))
-                      : null}
-                    {outgoing ? (
-                      <SendingTurn
-                        turn={{
-                          text: outgoing.text,
-                          attachments: outgoing.attachments,
-                          artifactRefs: outgoing.refs,
-                          refMode: outgoing.refMode,
-                          shape: outgoing.shape,
-                          since: outgoing.since,
-                        }}
-                      />
-                    ) : null}
-                  </div>
+                    <Mark /> Motif
+                  </button>
+                  <Button size="icon" variant="ghost" aria-label="Your chats" title="Your chats" onClick={openDrawer}>
+                    <Menu className="h-[22px] w-[22px]" />
+                  </Button>
                 </div>
-                {convState === "idle" || convState === "loading" ? (
-                  <div className="relative mx-auto w-full max-w-[816px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-7 sm:pb-6">
-                    {scrolledUp ? (
-                      <Button
-                        size="icon"
-                        aria-label="Scroll to the latest"
-                        title="Scroll to the latest"
-                        className="absolute -top-14 left-1/2 -translate-x-1/2 bg-surface-2 shadow-lg shadow-black/40 hover:bg-border"
-                        onClick={() =>
-                          scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
-                        }
-                      >
-                        <ArrowDown className="h-5 w-5" />
-                      </Button>
-                    ) : null}
-                    {composer}
-                  </div>
+                {!onImages ? (
+                  <h1 className="min-w-0 truncate font-medium text-muted-foreground max-sm:sr-only sm:max-w-[45%]">
+                    {conv?.title ?? outgoing?.text ?? ""}
+                  </h1>
                 ) : null}
-              </>
-            )}
-          </>
-        )}
-      </main>
+                <div className="flex flex-1 items-center justify-end gap-1">
+                  {(conv?.mode ?? mode) === "mock" ? <SampleBadge className="mr-1 hidden min-[440px]:block" /> : null}
+                  {canShowMedia ? (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className={cn(mediaOpen && "bg-surface-2")}
+                      aria-label={mediaOpen ? "Hide media" : "Show media"}
+                      aria-expanded={mediaOpen}
+                      title="Media in this chat"
+                      onClick={() => setMediaOpen(!mediaOpen)}
+                    >
+                      <ImageIcon className="h-[22px] w-[22px]" />
+                    </Button>
+                  ) : null}
+                  <Button size="icon" variant="ghost" aria-label="New chat" title="New chat" onClick={newChat}>
+                    <Plus className="h-[22px] w-[22px]" />
+                  </Button>
+                  {visiting ? (
+                    <Link href="/login" className={buttonClass("primary", "md", "ml-1 hidden sm:inline-flex")}>
+                      Sign in
+                    </Link>
+                  ) : null}
+                </div>
+              </header>
+              {onImages ? (
+                <>
+                  {problem ? <div className="px-4 sm:px-7">{problem}</div> : null}
+                  <ImagesView
+                    key={listEdits}
+                    // A free photo can't be edited, and a chat only continues with the engine that made it.
+                    canEdit={(image) => image.mode === mode && freePhoto === null}
+                    onEdit={(image) => {
+                      editNext.current = image;
+                      router.push(`/c/${image.conversationId}`);
+                    }}
+                    onDelete={deletePicture}
+                    onNew={newChat}
+                    visiting={visiting}
+                  />
+                </>
+              ) : (
+                <>
+                  <div
+                    ref={scrollRef}
+                    className="fade-edges flex-1 [scrollbar-gutter:stable_both-edges] overflow-y-auto overscroll-contain"
+                    onScroll={(e) => {
+                      const el = e.currentTarget;
+                      const last = lastScroll.current;
+                      lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
+                      const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+                      // Content changing height also moves the scroll position. Only the user scrolling
+                      // up, with the height unchanged, stops the chat from following new results.
+                      if (near) atBottom.current = true;
+                      else if (el.scrollHeight === last.height && el.scrollTop < last.top) atBottom.current = false;
+                      setScrolledUp(!atBottom.current);
+                    }}
+                  >
+                    <div
+                      ref={contentRef}
+                      className="mx-auto w-full max-w-[816px] space-y-9 px-4 py-7 text-[17px] leading-normal sm:px-7"
+                    >
+                      {convState === "loading" ? (
+                        <div className="space-y-4">
+                          <div className="ml-auto h-12 w-1/2 animate-pulse rounded-3xl bg-surface" />
+                          <div className="aspect-square w-full max-w-[440px] animate-pulse rounded-[22px] bg-panel" />
+                        </div>
+                      ) : null}
+                      {convState === "missing" ? (
+                        <div className="py-20 text-center">
+                          <p className="text-2xl font-medium tracking-tight text-balance">
+                            {visiting ? "Sign in to open this chat." : "This chat doesn\u2019t exist anymore."}
+                          </p>
+                          {visiting ? (
+                            <Link href="/login" className={buttonClass("primary", "lg", "mt-6")}>
+                              Sign in
+                            </Link>
+                          ) : (
+                            <Button size="lg" variant="primary" className="mt-6" onClick={newChat}>
+                              Start a new chat
+                            </Button>
+                          )}
+                        </div>
+                      ) : null}
+                      {convState === "error" ? (
+                        <div className="py-20 text-center">
+                          <p className="text-2xl font-medium tracking-tight text-balance">
+                            Couldn&apos;t load this chat. Check that the app is still running.
+                          </p>
+                          <Button size="lg" variant="primary" className="mt-6" onClick={() => setConvState("loading")}>
+                            Try again
+                          </Button>
+                        </div>
+                      ) : null}
+                      {convState === "idle"
+                        ? turns.map((t) => (
+                            <TurnView
+                              key={t.id}
+                              turn={t}
+                              demo={(conv?.mode ?? mode) === "mock"}
+                              actions={actions}
+                              busy={busy}
+                              refresh={stops[t.id] ?? 0}
+                              onStatus={onStatus}
+                              onResults={onResults}
+                              onRetry={(turn) => resend(turn, false)}
+                              onRegenerate={(turn) => resend(turn, true)}
+                            />
+                          ))
+                        : null}
+                      {outgoing ? (
+                        <SendingTurn
+                          turn={{
+                            text: outgoing.text,
+                            attachments: outgoing.attachments,
+                            artifactRefs: outgoing.refs,
+                            refMode: outgoing.refMode,
+                            shape: outgoing.shape,
+                            since: outgoing.since,
+                          }}
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                  {convState === "idle" || convState === "loading" ? (
+                    <div className="relative mx-auto w-full max-w-[816px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-7 sm:pb-6">
+                      {scrolledUp ? (
+                        <Button
+                          size="icon"
+                          aria-label="Scroll to the latest"
+                          title="Scroll to the latest"
+                          className="absolute -top-14 left-1/2 -translate-x-1/2 bg-surface-2 shadow-lg shadow-black/40 hover:bg-border"
+                          onClick={() =>
+                            scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
+                          }
+                        >
+                          <ArrowDown className="h-5 w-5" />
+                        </Button>
+                      ) : null}
+                      {composer}
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </>
+          )}
+        </main>
 
-      {/* A column on wide screens; over the chat on smaller ones. */}
-      {mediaOpen && canShowMedia ? (
-        <>
-          <div className="fixed inset-0 z-30 bg-black/60 xl:hidden" onClick={() => setMediaOpen(false)} />
-          <aside
-            aria-label="Media in this chat"
-            inert={drawer}
-            className="fixed inset-y-0 right-0 z-30 w-full bg-panel sm:w-[360px] sm:rounded-l-[28px] xl:static xl:my-3 xl:mr-3 xl:w-80 xl:shrink-0 xl:rounded-[28px]"
-          >
-            <MediaPanel
-              results={made}
-              uploads={uploads}
-              loading={convState === "loading"}
-              sample={(conv?.mode ?? mode) === "mock"}
-              busy={busy}
-              actions={panelActions}
-              onClose={() => setMediaOpen(false)}
-            />
-          </aside>
-        </>
-      ) : null}
-    </div>
+        {/* A column on wide screens; over the chat on smaller ones. */}
+        {mediaOpen && canShowMedia ? (
+          <>
+            <div className="fixed inset-0 z-30 bg-black/60 xl:hidden" onClick={() => setMediaOpen(false)} />
+            <aside
+              aria-label="Media in this chat"
+              inert={drawer}
+              className="fixed inset-y-0 right-0 z-30 w-full bg-panel sm:w-[360px] sm:rounded-l-[28px] xl:static xl:my-3 xl:mr-3 xl:w-80 xl:shrink-0 xl:rounded-[28px]"
+            >
+              <MediaPanel
+                results={made.filter((a) => !deleted.has(a.id))}
+                uploads={uploads}
+                loading={convState === "loading"}
+                sample={(conv?.mode ?? mode) === "mock"}
+                busy={busy}
+                actions={panelActions}
+                onClose={() => setMediaOpen(false)}
+              />
+            </aside>
+          </>
+        ) : null}
+      </div>
+    </DeletedPictures>
   );
 }

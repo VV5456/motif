@@ -4,7 +4,9 @@ import { Readable } from "node:stream";
 import { requireUser } from "@/lib/auth/session";
 import { dataDir } from "@/lib/db";
 import { getArtifactByFalId, getAttachment, getConversation, type ArtifactRow } from "@/lib/db/repository";
-import { jsonError } from "@/lib/http";
+import { crossSiteError, jsonError } from "@/lib/http";
+import { describeError } from "@/lib/log";
+import { deletePicture } from "@/lib/media/remove";
 
 /**
  * Serves an archived artifact (by fal artifact id) or an uploaded attachment (by id).
@@ -37,6 +39,22 @@ export async function GET(request: Request, ctx: RouteContext<"/api/media/[id]">
   }
   if (remote) return Response.redirect(new URL(remote, request.url), 302);
   return jsonError("This file is no longer available.", 404);
+}
+
+/** Deletes one result for good. Photos someone added go with their chat. */
+export async function DELETE(request: Request, ctx: RouteContext<"/api/media/[id]">) {
+  const refused = crossSiteError(request);
+  if (refused) return refused;
+  const user = await requireUser();
+  if (user instanceof Response) return user;
+  const { id } = await ctx.params;
+  try {
+    if (!deletePicture(user.id, id)) return jsonError("Picture not found.", 404);
+  } catch (err) {
+    console.warn(`[delete] could not delete picture ${id}: ${describeError(err)}`);
+    return jsonError("Couldn't delete that picture. Try again.", 500);
+  }
+  return Response.json({ ok: true });
 }
 
 /** Named after the chat, such as "a-red-bicycle-4d1g.png". */

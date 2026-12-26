@@ -74,7 +74,7 @@ While pictures are samples there's no limit of one, because they're free.
 | Command | What it does |
 | --- | --- |
 | `npm run build`, then `npm start` | Production build and server |
-| `npm test` | Builds the app and tests accounts, visitors, limits, shapes, My images and the key switch (under a minute, no key needed) |
+| `npm test` | Builds the app and tests accounts, visitors, limits, shapes, My images, deleting and the key switch (under a minute, no key needed) |
 | `npm run typecheck`, `npm run lint` | TypeScript and ESLint checks |
 | `npm run probe:live` | Sends one vague request with your key and saves the raw answers to `fixtures/` |
 
@@ -152,7 +152,8 @@ Each deploy stops the app for a moment. The volume holds everything, so turn on 
 | Errors with a **Try again** button: failed run, no credits, bad key, lost connection | Yes | Yes | Not confirmed |
 | Cost of each run | Example prices | Yes | Yes |
 | **My images**: every picture from all your chats, with **Edit this**, **Open chat** and download | Yes | Yes | Doesn't depend on fal |
-| Saved chats, rename, delete, media panel, full-size view, download | Yes | Yes | Doesn't depend on fal |
+| Delete one picture, or a chat with all its pictures | Yes | Yes | Doesn't depend on fal |
+| Saved chats, rename, media panel, full-size view, download | Yes | Yes | Doesn't depend on fal |
 | Accounts, private chats and images, sign-out | Yes | Yes | Doesn't depend on fal |
 | Spending and rate limits | Rate limits only | Yes | No |
 | One free photo without signing in | No limit on samples | Yes | No |
@@ -162,7 +163,7 @@ The browser checks also covered seven screen sizes from 320 to 1920 px wide, inc
 sideways, and failed on any unexpected console error. They're scripts run by hand during
 development and aren't in this repo.
 
-`npm test` covers accounts, visitors, limits, shapes and My images. It starts the built app on a temporary database, with a stand-in
+`npm test` covers accounts, visitors, limits, shapes, My images and deleting. It starts the built app on a temporary database, with a stand-in
 for fal that blocks every other address (`tests/fake-fal.mjs`), and tries every API action signed out,
 with a bad session, as another user and as the owner. An API route without a test fails it.
 
@@ -183,6 +184,7 @@ send it. Or type your own:
 | Open **My images** from the start screen or the chat list | Every picture from all your chats. **Edit this** opens its chat with the picture ready to change |
 | Click any image | It opens at full size |
 | Add, paste or drop a photo, then say what to change | An edit, shown next to the original |
+| Click an image, then the bin icon | It asks first, then deletes the picture for good. The chat keeps its messages |
 | **Edit this** on any image | The image goes into the message box, ready for a change |
 | **Regenerate** under a result | Another version of the same request |
 | **Use as reference** on up to 4 images | A new image guided by them; the originals stay as they are |
@@ -317,7 +319,9 @@ labelled ones instead, and **overwrites** the pictures there.
 - **One server only.** History is one local SQLite file, and demo runs and run tracking live in memory,
   so it doesn't suit serverless hosting or several servers.
 - **A second message waits.** It isn't queued: you send it yourself when the current run is done.
-- **Deleting a chat keeps its picture files** in `data/`. They're no longer shown, but still on disk.
+- **Deleting only reaches Motif's own copy.** The file is removed from `data/`, but fal keeps its copy, and someone with
+  fal's direct link may still be able to open it. Backups of `data/` keep theirs too. Files from chats deleted before
+  this was added are still in `data/`.
 - **A crash while sending can hide a run.** If the app dies in the moment between fal accepting a
   message and the app saving that, the chat shows it as interrupted, though fal may still finish
   and charge for it.

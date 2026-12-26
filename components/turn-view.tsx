@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- previews come from our own API */
-import { Link2, RotateCw, WifiOff } from "lucide-react";
+import { Link2, RotateCw, Trash2, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useResponseStream } from "@/hooks/use-response-stream";
 import type { AgentAnswer, AgentArtifact, AgentResponseView, TurnStatus } from "@/lib/agent/types";
@@ -18,9 +18,10 @@ import type { TurnDTO } from "@/lib/api-types";
 import { ApiError, api } from "@/lib/client-api";
 import { AgentOutput, StatusLine, type AnswerState } from "./agent-output";
 import type { ResultActions } from "./cards/media-card";
+import { useDeletedPictures } from "./deleted-pictures";
 import { shapeLabel } from "@/lib/shapes";
 import { ShapeIcon } from "./shape-picker";
-import { Button, formatUsd } from "./ui";
+import { Button, cn, formatUsd } from "./ui";
 
 interface Ended {
   status: TurnStatus;
@@ -103,12 +104,15 @@ export function TurnView({
     }
   };
 
+  const deleted = useDeletedPictures();
   const originals = [
     ...turn.attachments
       .filter((a) => a.kind === "image" || (a.kind === "url" && a.mimeType?.startsWith("image")))
       .map((a) => ({ src: a.previewUrl, kind: "image" as const })),
     // A reference guides a new image, so it isn't the "before" of the result.
-    ...(turn.refMode === "edit" ? turn.artifactRefs : []).map((r) => ({ src: r.previewUrl, kind: r.mediaType })),
+    ...(turn.refMode === "edit" ? turn.artifactRefs : [])
+      .filter((r) => !deleted.has(r.falArtifactId))
+      .map((r) => ({ src: r.previewUrl, kind: r.mediaType })),
   ];
   const cost = settledCost ?? (snapshot && snapshot.status !== "in_progress" ? responseCostUsd(snapshot) : null);
   const finished = status === "completed" || status === "failed" || status === "cancelled";
@@ -253,6 +257,7 @@ export function SendingTurn({ turn }: { turn: SentMessage & { since: number } })
 type SentMessage = Pick<TurnDTO, "text" | "attachments" | "artifactRefs" | "refMode" | "shape">;
 
 function UserBubble({ turn }: { turn: SentMessage }) {
+  const deleted = useDeletedPictures();
   const hasMedia = turn.attachments.length > 0 || turn.artifactRefs.length > 0;
   const thumb = "h-[88px] w-[88px] rounded-2xl object-cover";
   return (
@@ -276,7 +281,14 @@ function UserBubble({ turn }: { turn: SentMessage }) {
           )}
           {turn.artifactRefs.map((r) => (
             <figure key={r.falArtifactId}>
-              {r.mediaType === "video" ? (
+              {deleted.has(r.falArtifactId) ? (
+                <span
+                  title="You deleted this picture"
+                  className={cn(thumb, "flex items-center justify-center bg-surface text-muted-foreground")}
+                >
+                  <Trash2 aria-label="Deleted picture" className="h-5 w-5" />
+                </span>
+              ) : r.mediaType === "video" ? (
                 <video src={r.previewUrl} muted className={thumb} />
               ) : (
                 <img src={r.previewUrl} alt="Earlier result" className={thumb} />

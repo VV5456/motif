@@ -9,6 +9,8 @@ import fs from "node:fs";
 const PRICE_USD = Number(process.env.FAKE_PRICE_USD ?? "0.05");
 /** While this file exists, prices aren't ready yet. */
 const UNPRICED_FLAG = process.env.FAKE_UNPRICED_FLAG;
+/** While this file exists, finished pictures take a while to download. */
+const HOLD_FILES = process.env.FAKE_HOLD_FILES;
 const LOG = process.env.FAKE_LOG;
 /** Where each message sent to the agent is written, one JSON object a line. */
 const SENT = process.env.FAKE_SENT;
@@ -145,6 +147,7 @@ async function fakeFetch(input, init) {
   const url = new URL(request.url);
   if (LOG) fs.appendFileSync(LOG, `${request.method} ${url.host}${url.pathname}\n`);
 
+  while (url.host === "v3.fal.media" && HOLD_FILES && fs.existsSync(HOLD_FILES)) await new Promise((r) => setTimeout(r, 50));
   if (url.host === "v3.fal.media") return new Response(PNG, { headers: { "content-type": "image/png" } });
   if (url.host === "upload.test") return new Response(null, { status: 200 });
   if (url.host !== "fal.ai" && url.host !== "rest.fal.ai") throw new Error(`Blocked in tests: ${url.host}`);

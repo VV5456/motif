@@ -39,6 +39,7 @@ const ACTIONS: Record<string, Action> = {
     send: (v, t) => v.send("GET", `/api/conversations/${t.chat}`),
   },
   "GET /api/media/[id]": { others: "not-found", send: (v, t) => v.send("GET", `/api/media/${t.image}`) },
+  "DELETE /api/media/[id]": { others: "not-found", send: (v, t) => v.send("DELETE", `/api/media/${t.image}`) },
   "GET /api/responses/[id]/cost": {
     others: "not-found",
     send: (v, t) => v.send("GET", `/api/responses/${t.run}/cost`),
@@ -289,6 +290,7 @@ describe("access", () => {
       ["POST", "/api/uploads"],
       ["PATCH", `/api/conversations/${things.chat}`],
       ["DELETE", `/api/conversations/${things.chat}`],
+      ["DELETE", `/api/media/${things.image}`],
       ["POST", `/api/responses/${things.run}/answer`],
       ["POST", `/api/responses/${things.run}/cancel`],
     ]) {

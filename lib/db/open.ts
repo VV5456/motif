@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS artifacts (
   mime_type       TEXT,
   remote_url      TEXT,
   local_path      TEXT,
-  created_at      INTEGER NOT NULL
+  created_at      INTEGER NOT NULL,
+  deleted_at      INTEGER
 );
 CREATE INDEX IF NOT EXISTS artifacts_conversation ON artifacts(conversation_id, created_at);
 
@@ -112,6 +113,14 @@ function addOwners(conn: DatabaseSync, dir: string) {
   conn.exec("CREATE INDEX IF NOT EXISTS conversations_user ON conversations(user_id, updated_at)");
 }
 
+/** For databases from before single pictures could be deleted. */
+function addDeletedAt(conn: DatabaseSync) {
+  const columns = conn.prepare("PRAGMA table_info(artifacts)").all();
+  if (!columns.some((column) => column.name === "deleted_at")) {
+    conn.exec("ALTER TABLE artifacts ADD COLUMN deleted_at INTEGER");
+  }
+}
+
 export function openDatabase(): DatabaseSync {
   const dir = dataDir();
   fs.mkdirSync(path.join(dir, "media"), { recursive: true });
@@ -121,5 +130,6 @@ export function openDatabase(): DatabaseSync {
   conn.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   conn.exec(SCHEMA);
   addOwners(conn, dir);
+  addDeletedAt(conn);
   return conn;
 }

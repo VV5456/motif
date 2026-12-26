@@ -59,6 +59,8 @@ export interface ArtifactRow {
   remote_url: string | null;
   local_path: string | null;
   created_at: number;
+  /** Set once the user deletes it. The row stays, so a late update from the run can't bring it back. */
+  deleted_at: number | null;
 }
 
 /** What we keep about a turn's input: the exact AgentRequest plus what the UI needs to redraw it. */
@@ -123,9 +125,9 @@ export function listConversations(userId: string): ConversationSummaryDTO[] {
   const rows = db()
     .prepare(
       `SELECT c.id, c.title, c.updated_at,
-         (SELECT a.fal_artifact_id FROM artifacts a WHERE a.conversation_id = c.id
+         (SELECT a.fal_artifact_id FROM artifacts a WHERE a.conversation_id = c.id AND a.deleted_at IS NULL
             ORDER BY (a.media_type = 'image') DESC, a.created_at DESC LIMIT 1) AS art_id,
-         (SELECT a.media_type FROM artifacts a WHERE a.conversation_id = c.id
+         (SELECT a.media_type FROM artifacts a WHERE a.conversation_id = c.id AND a.deleted_at IS NULL
             ORDER BY (a.media_type = 'image') DESC, a.created_at DESC LIMIT 1) AS art_kind
        FROM conversations c WHERE c.user_id = ? ORDER BY c.updated_at DESC`,
     )
@@ -273,7 +275,7 @@ export function attachmentDTO(a: AttachmentRow): AttachmentDTO {
 
 // ---- artifacts ---------------------------------------------------------------
 
-export function upsertArtifact(userId: string, a: Omit<ArtifactRow, "local_path" | "created_at">): boolean {
+export function upsertArtifact(userId: string, a: Omit<ArtifactRow, "local_path" | "created_at" | "deleted_at">): boolean {
   const res = db()
     .prepare(
       `INSERT OR IGNORE INTO artifacts
@@ -294,12 +296,37 @@ export function upsertArtifact(userId: string, a: Omit<ArtifactRow, "local_path"
   return res.changes > 0;
 }
 
-export function setArtifactLocalPath(userId: string, falArtifactId: string, localPath: string) {
-  db()
-    .prepare(`UPDATE artifacts SET local_path = ? WHERE fal_artifact_id = ? AND ${OWN_CHAT}`)
+/** False if the picture was deleted while its file was being saved. */
+export function setArtifactLocalPath(userId: string, falArtifactId: string, localPath: string): boolean {
+  const res = db()
+    .prepare(`UPDATE artifacts SET local_path = ? WHERE fal_artifact_id = ? AND deleted_at IS NULL AND ${OWN_CHAT}`)
     .run(localPath, falArtifactId, userId);
+  return res.changes > 0;
 }
 
+export function markArtifactDeleted(userId: string, falArtifactId: string) {
+  db()
+    .prepare(
+      `UPDATE artifacts SET deleted_at = ?, local_path = NULL, remote_url = NULL WHERE fal_artifact_id = ? AND ${OWN_CHAT}`,
+    )
+    .run(now(), falArtifactId, userId);
+}
+
+/** Every file a chat has on disk: its results and the photos added to it. */
+export function chatFiles(userId: string, conversationId: string): string[] {
+  const rows = db()
+    .prepare(
+      `SELECT local_path FROM artifacts WHERE conversation_id = ?1 AND conversation_id IN
+         (SELECT id FROM conversations WHERE user_id = ?2) AND local_path IS NOT NULL
+       UNION
+       SELECT local_path FROM attachments WHERE user_id = ?2 AND local_path IS NOT NULL
+         AND turn_id IN (SELECT id FROM turns WHERE conversation_id = ?1)`,
+    )
+    .all(conversationId, userId) as { local_path: string }[];
+  return rows.map((r) => r.local_path);
+}
+
+/** Whether a chat has ever had an image. Deleted ones count: the agent still knows about them. */
 export function hasImages(userId: string, conversationId: string): boolean {
   return !!db()
     .prepare(`SELECT 1 FROM artifacts WHERE conversation_id = ? AND ${OWN_CHAT} AND media_type = 'image' LIMIT 1`)
@@ -312,7 +339,8 @@ export function listImages(userId: string, limit: number, after?: { createdAt: n
     .prepare(
       `SELECT a.fal_artifact_id AS id, a.created_at, c.id AS conversation_id, c.title, c.mode
        FROM artifacts a JOIN conversations c ON c.id = a.conversation_id
-       WHERE c.user_id = ? AND a.media_type = 'image' AND (a.created_at, a.fal_artifact_id) < (?, ?)
+       WHERE c.user_id = ? AND a.media_type = 'image' AND a.deleted_at IS NULL
+         AND (a.created_at, a.fal_artifact_id) < (?, ?)
        ORDER BY a.created_at DESC, a.fal_artifact_id DESC LIMIT ?`,
     )
     .all(userId, after?.createdAt ?? Number.MAX_SAFE_INTEGER, after?.id ?? "", limit) as {
@@ -332,9 +360,9 @@ export function listImages(userId: string, limit: number, after?: { createdAt: n
 }
 
 export function getArtifactByFalId(userId: string, falArtifactId: string): ArtifactRow | undefined {
-  return db().prepare(`SELECT * FROM artifacts WHERE fal_artifact_id = ? AND ${OWN_CHAT}`).get(falArtifactId, userId) as
-    | ArtifactRow
-    | undefined;
+  return db()
+    .prepare(`SELECT * FROM artifacts WHERE fal_artifact_id = ? AND deleted_at IS NULL AND ${OWN_CHAT}`)
+    .get(falArtifactId, userId) as ArtifactRow | undefined;
 }
 
 // ---- read model for the chat page --------------------------------------------
@@ -372,6 +400,9 @@ export function conversationDTO(userId: string, id: string): ConversationDTO | n
   const turns = db()
     .prepare("SELECT * FROM turns WHERE conversation_id = ? ORDER BY created_at ASC")
     .all(id) as unknown as TurnRow[];
+  const deleted = db()
+    .prepare("SELECT fal_artifact_id AS id FROM artifacts WHERE conversation_id = ? AND deleted_at IS NOT NULL")
+    .all(id) as { id: string }[];
   return {
     conversation: {
       id: c.id,
@@ -380,5 +411,6 @@ export function conversationDTO(userId: string, id: string): ConversationDTO | n
       updatedAt: c.updated_at,
     },
     turns: turns.map((t) => turnDTO(userId, t)),
+    deletedPictures: deleted.map((d) => d.id),
   };
 }

@@ -8,21 +8,24 @@ import { api } from "@/lib/client-api";
 import { Thumb } from "./media-panel";
 import { Button, buttonClass, timeAgo } from "./ui";
 
-// In the full-size view, the words matter more than the icons when there isn't room for both.
-const WORDED = "px-3 @sm:px-4";
-const WORDED_ICON = "hidden h-[18px] w-[18px] @sm:block";
+// In the full-size view, the words come before the icons, and the tightest screens get icons only.
+const WORDED = "min-w-11 px-3 @sm:px-4";
+const WORDS = "hidden @[340px]:inline";
+const WORDED_ICON = "h-[18px] w-[18px] @[340px]:hidden @sm:block";
 const GRID = "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
 
 /** Every picture from every chat, newest first. */
 export function ImagesView({
   canEdit,
   onEdit,
+  onDelete,
   onNew,
   visiting,
 }: {
   /** Whether the chat a picture came from can still be continued. */
   canEdit: (image: ImageDTO) => boolean;
   onEdit: (image: ImageDTO) => void;
+  onDelete: (id: string) => Promise<void>;
   onNew: () => void;
   visiting: boolean;
 }) {
@@ -50,6 +53,14 @@ export function ImagesView({
     };
   }, [state, images]);
 
+  const remove = async (id: string) => {
+    await onDelete(id);
+    const left = images.filter((image) => image.id !== id);
+    setImages(left);
+    // The last one on screen, with older ones still to show.
+    if (left.length === 0 && more) setState("loading");
+  };
+
   return (
     <div className="flex-1 overflow-y-auto overscroll-contain">
       <div className="mx-auto w-full max-w-[1280px] px-4 pt-4 pb-10 sm:px-7">
@@ -59,23 +70,37 @@ export function ImagesView({
             {images.map((image) => (
               <li key={image.id} className="min-w-0">
                 <div className="relative grid">
-                  <Thumb id={image.id} isVideo={false} label={`Picture from ${image.title}`}>
+                  <Thumb
+                    id={image.id}
+                    isVideo={false}
+                    label={`Picture from ${image.title}`}
+                    onDelete={() => remove(image.id)}
+                  >
                     {(close) => (
                       <>
                         {canEdit(image) ? (
                           <Button
                             variant="glass"
                             className={WORDED}
+                            aria-label="Edit this"
+                            title="Edit this"
                             onClick={() => {
                               close();
                               onEdit(image);
                             }}
                           >
-                            <Pencil className={WORDED_ICON} /> Edit this
+                            <Pencil className={WORDED_ICON} />
+                            <span className={WORDS}>Edit this</span>
                           </Button>
                         ) : null}
-                        <Link href={`/c/${image.conversationId}`} className={buttonClass("glass", "md", WORDED)}>
-                          <MessageSquare className={WORDED_ICON} /> Open chat
+                        <Link
+                          href={`/c/${image.conversationId}`}
+                          aria-label="Open chat"
+                          title="Open chat"
+                          className={buttonClass("glass", "md", WORDED)}
+                        >
+                          <MessageSquare className={WORDED_ICON} />
+                          <span className={WORDS}>Open chat</span>
                         </Link>
                         <a
                           href={downloadUrl(image.id)}

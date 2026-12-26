@@ -3,11 +3,12 @@ import { requireUser } from "@/lib/auth/session";
 import {
   activeTurn,
   conversationDTO,
-  deleteConversation,
   getConversation,
   renameConversation,
 } from "@/lib/db/repository";
 import { crossSiteError, jsonError } from "@/lib/http";
+import { describeError } from "@/lib/log";
+import { deleteChat } from "@/lib/media/remove";
 
 /** One chat with its turns; media is addressed through /api/media. */
 export async function GET(_request: Request, ctx: RouteContext<"/api/conversations/[id]">) {
@@ -33,6 +34,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/conversati
   return Response.json({ ok: true });
 }
 
+/** Deletes a chat, its pictures and the photos added to it. */
 export async function DELETE(request: Request, ctx: RouteContext<"/api/conversations/[id]">) {
   const refused = crossSiteError(request);
   if (refused) return refused;
@@ -41,6 +43,11 @@ export async function DELETE(request: Request, ctx: RouteContext<"/api/conversat
   const { id } = await ctx.params;
   if (!getConversation(user.id, id)) return jsonError("Chat not found.", 404);
   if (activeTurn(user.id, id)) return jsonError("Stop the running request before deleting this chat.", 409);
-  deleteConversation(user.id, id);
+  try {
+    deleteChat(user.id, id);
+  } catch (err) {
+    console.warn(`[delete] could not delete chat ${id}: ${describeError(err)}`);
+    return jsonError("Couldn't delete that chat. Try again.", 500);
+  }
   return Response.json({ ok: true });
 }

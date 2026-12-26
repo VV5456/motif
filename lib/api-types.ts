@@ -92,6 +92,8 @@ export interface ConversationDTO {
   /** `mode` is null while nothing has reached an engine, so the chat can still use either. */
   conversation: { id: string; title: string; mode: AgentMode | null; updatedAt: number };
   turns: TurnDTO[];
+  /** Ids of results the user deleted. */
+  deletedPictures: string[];
 }
 
 export interface ChatRequestBody {

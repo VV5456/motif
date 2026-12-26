@@ -1,6 +1,6 @@
 // Browser-side calls to our own API. The browser never talks to fal.
 import type { AgentAnswer, AgentResponseView } from "./agent/types";
-import { SIGNED_IN_HEADER } from "./api-types";
+import { SIGNED_IN_HEADER, mediaUrl } from "./api-types";
 import type {
   ApiErrorBody,
   AttachmentDTO,
@@ -82,6 +82,14 @@ export const api = {
   rename: (id: string, title: string) =>
     call<{ ok: true }>(`/api/conversations/${id}`, { ...json({ title }), method: "PATCH" }),
   remove: (id: string) => call<{ ok: true }>(`/api/conversations/${id}`, { method: "DELETE" }),
+  removePicture: async (id: string) => {
+    try {
+      await call<{ ok: true }>(mediaUrl(id), { method: "DELETE" });
+    } catch (err) {
+      // Already gone, for example deleted in another tab.
+      if (!(err instanceof ApiError && err.status === 404)) throw err;
+    }
+  },
   chat: (body: ChatRequestBody) => call<ChatResponseBody>("/api/chat", json(body)),
   answer: (responseId: string, inputRequestId: string, answer: AgentAnswer) =>
     call<{ snapshot: AgentResponseView }>(

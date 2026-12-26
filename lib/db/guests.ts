@@ -74,7 +74,8 @@ export function moveToAccount(db: DatabaseSync, visitorId: string, userId: strin
   db.prepare(
     `UPDATE conversations SET user_id = ? WHERE user_id = ?
        AND id NOT IN (SELECT conversation_id FROM turns WHERE status = 'running' AND created_at > ?)
-       AND id NOT IN (SELECT conversation_id FROM artifacts WHERE local_path IS NULL AND created_at > ?)`,
+       AND id NOT IN (SELECT conversation_id FROM artifacts
+         WHERE local_path IS NULL AND deleted_at IS NULL AND created_at > ?)`,
   ).run(userId, visitorId, recent, recent);
   db.prepare(
     `UPDATE attachments SET user_id = ? WHERE user_id = ? AND (turn_id IS NULL OR turn_id IN

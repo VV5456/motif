@@ -54,7 +54,13 @@ export function MediaPanel({
               const model = modelName(a);
               const isVideo = artifactMedia(a) === "video";
               return (
-                <Thumb key={a.id} id={a.id} isVideo={isVideo} label={model ? `Made with ${model}` : "Result"}>
+                <Thumb
+                  key={a.id}
+                  id={a.id}
+                  isVideo={isVideo}
+                  label={model ? `Made with ${model}` : "Result"}
+                  onDelete={() => actions.onDelete(a.id)}
+                >
                   {(close) => (
                     <ResultButtons
                       glass
@@ -114,11 +120,14 @@ export function Thumb({
   id,
   isVideo,
   label,
+  onDelete,
   children,
 }: {
   id: string;
   isVideo: boolean;
   label: string;
+  /** Offers Delete in the full-size view. */
+  onDelete?: () => Promise<void>;
   /** What can be done with it, shown under the full-size view. */
   children: (close: () => void) => React.ReactNode;
 }) {
@@ -175,7 +184,7 @@ export function Thumb({
         )}
       </button>
       {viewing ? (
-        <Viewer src={src} alt={label} isVideo={isVideo} onClose={close}>
+        <Viewer src={src} alt={label} isVideo={isVideo} onClose={close} onDelete={onDelete}>
           {children(close)}
         </Viewer>
       ) : null}

@@ -183,22 +183,22 @@ function Row({
 
   if (confirming) {
     return (
-      <div className={row}>
-        {thumb}
-        <span className="min-w-0 flex-1 font-semibold">Delete this chat?</span>
-        <Button autoFocus variant="primary" onClick={onDelete}>
-          Delete
-        </Button>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="-ml-2.5"
-          aria-label="Keep this chat"
-          title="Keep"
-          onClick={() => setConfirming(false)}
-        >
-          <X className="h-5 w-5" />
-        </Button>
+      <div role="group" aria-label={`Delete ${c.title}?`} className="rounded-[22px] bg-surface-2 p-2">
+        <div className="flex items-center gap-3.5">
+          {thumb}
+          <span className="min-w-0 flex-1 font-semibold">Delete this chat and its pictures?</span>
+        </div>
+        <p className="px-1.5 pt-2 text-[15px] leading-snug text-muted-foreground">
+          Photos you added to it go too. You can&apos;t undo this, so download anything you want to keep first.
+        </p>
+        <div className="mt-3 flex justify-end gap-2">
+          <Button autoFocus variant="primary" onClick={() => setConfirming(false)}>
+            Keep
+          </Button>
+          <Button className="bg-border hover:bg-border/70" onClick={onDelete}>
+            Delete
+          </Button>
+        </div>
       </div>
     );
   }

@@ -4,6 +4,7 @@ import path from "node:path";
 import { dataDir } from "../db";
 import { describeError } from "../log";
 import { setArtifactLocalPath, type ArtifactRow } from "../db/repository";
+import { removeFile } from "./remove";
 
 const EXT: Record<string, string> = {
   "image/jpeg": ".jpg",
@@ -40,7 +41,8 @@ export async function archiveArtifact(userId: string, row: ArtifactRow): Promise
       if (!res.ok) throw new Error(`download failed: ${res.status}`);
       await fs.writeFile(target, Buffer.from(await res.arrayBuffer()));
     }
-    setArtifactLocalPath(userId, row.fal_artifact_id, relative);
+    // Deleted in the meantime, on its own or with its chat.
+    if (!setArtifactLocalPath(userId, row.fal_artifact_id, relative)) removeFile(relative);
   } catch (err) {
     // Not fatal: the media route falls back to the remote URL while it still works.
     console.warn(`[archiver] could not archive ${row.fal_artifact_id}: ${describeError(err)}`);
